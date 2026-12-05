@@ -10,7 +10,7 @@ This is a local prototype to validate the approach before using it for a small b
 
 1. **Listen‑only.** The system must never send anything to WhatsApp: no messages, reactions, read receipts, presence/typing, or media re‑upload requests. This is to minimise the ban risk of using an unofficial client.
 2. **Local only.** Everything runs on the developer's machine. The web app binds to `127.0.0.1`, and there is no auth in v1.
-3. **No past history.** Only events from pairing onwards are captured. Initial history sync is disabled.
+3. **No past history.** Only events from pairing onwards are archived. Baileys' initial history sync stays on (it carries LID↔phone mappings; disabling it destabilises sessions), but `messaging-history.set` is never stored.
 4. **Raw first.** Every inbound event is persisted raw before it is processed, so the normalised tables can always be rebuilt by replaying.
 5. **Privacy filter.** Per chat, a `tracked` flag decides whether messages are stored. Untracked chats store metadata only (name, type), never message content.
 
@@ -108,7 +108,7 @@ Indexes: `messages(account_id, chat_jid, sent_at desc)`, `chats(account_id, last
 ### Baileys configuration (listen‑only)
 
 - `markOnlineOnConnect: false`
-- `syncFullHistory: false`, and `shouldSyncHistoryMessage: () => false`
+- `syncFullHistory: false`; keep Baileys' default `shouldSyncHistoryMessage` (FULL off). Do **not** return false for all types: Baileys warns this breaks LID mappings.
 - `fireInitQueries`: keep the default unless it proves noisy. Don't add extra queries.
 - Use a pino logger at `warn` level for Baileys internals.
 

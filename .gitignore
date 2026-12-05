@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.log
+
+# Runtime data: WhatsApp auth state and media. Never commit.
+data/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Real captured payloads must never be committed (use anonymised fixtures only).
+fixtures/real/
