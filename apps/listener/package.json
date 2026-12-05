@@ -5,7 +5,9 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "cli": "tsx src/cli.ts",
-    "demo:seed": "tsx src/scripts/seedDemo.ts"
+    "demo:seed": "tsx src/scripts/seedDemo.ts",
+    "backup": "tsx src/scripts/backup.ts backup",
+    "restore": "tsx src/scripts/backup.ts restore"
   },
   "dependencies": {
     "@hapi/boom": "10.0.1",
