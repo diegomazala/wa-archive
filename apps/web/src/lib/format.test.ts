@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { colorFor, displayName, formatListTime, initials, jidLabel, withQuery } from './format.ts';
+import {
+  colorFor,
+  displayName,
+  formatListTime,
+  formatMessageTime,
+  initials,
+  jidLabel,
+  sameDay,
+  withQuery,
+} from './format.ts';
 
 describe('format helpers', () => {
   it('labels JIDs without exposing LIDs as numbers', () => {
@@ -29,5 +38,13 @@ describe('format helpers', () => {
   it('builds query strings from defined values only', () => {
     expect(withQuery('/chats', { account: 'a', chat: null })).toBe('/chats?account=a');
     expect(withQuery('/chats', {})).toBe('/chats');
+  });
+});
+
+describe('time zone', () => {
+  it('formats in Europe/London regardless of the machine time zone', () => {
+    // 23:30 UTC in July is 00:30 BST the next day.
+    expect(formatMessageTime(new Date('2026-07-01T23:30:00Z'))).toBe('00:30');
+    expect(sameDay(new Date('2026-07-01T23:30:00Z'), new Date('2026-07-02T10:00:00Z'))).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import PollOutlinedIcon from '@mui/icons-material/PollOutlined';
 import { Box, Button, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import type { MessageView } from '@wa-archive/db';
 import { colorFor, displayName, formatDateTime, formatMessageTime } from '../lib/format';
+import { isInlineMedia } from '../lib/mime';
 import { tokens } from '../theme';
 import { describeMessage } from './messagePreview';
 
@@ -251,7 +252,9 @@ function Media({ message }: { message: MessageView }) {
     );
   }
   const src = `/api/media/${message.mediaKey}`;
-  switch (message.type) {
+  // Untrusted MIME (e.g. SVG declared as an image) is offered as a download, never rendered.
+  const kind = isInlineMedia(message.mediaMime) ? message.type : 'document';
+  switch (kind) {
     case 'image':
     case 'sticker':
       return (

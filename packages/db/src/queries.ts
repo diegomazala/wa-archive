@@ -76,6 +76,19 @@ export interface MessageView {
   reactions: ReactionView[];
 }
 
+/** Keyset position of a message in a conversation. */
+export interface MessageCursor {
+  sentAt: Date;
+  messageId: string;
+}
+
+/** A conversation page plus whether more exists on either side. */
+export interface MessagePage {
+  messages: MessageView[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
 /** One group in the groups table. */
 export interface GroupListItem {
   accountId: string;
@@ -139,6 +152,7 @@ function personName(account: SQL, jid: SQL): SQL {
   return sql`(
     select coalesce(c.name, c.push_name) from contacts c
     where c.account_id = ${account} and (c.jid = ${jid} or c.lid = ${jid})
+      and coalesce(c.name, c.push_name) is not null
     order by (c.jid = ${jid}) desc
     limit 1
   )`;
@@ -249,37 +263,101 @@ export class PgArchiveQueries {
   }
 
   /**
-   * Conversation page in chronological order: the `limit` messages before `before` (or the latest).
-   * Reactions are folded into their target message instead of appearing as separate rows.
+   * One page of a conversation, in chronological order, with reactions folded into their targets.
+   *
+   * Paging uses a keyset cursor on (sent_at, message_id): WhatsApp timestamps are whole seconds,
+   * so a timestamp alone would skip messages that share a second.
+   * - no options: the latest `limit` messages
+   * - `before`: the `limit` messages older than the cursor
+   * - `around`: a window centred on that message (for search results); falls back to latest
    */
   async listMessages(
     accountId: string,
     chatJid: string,
-    options: { before?: Date; limit?: number } = {},
-  ): Promise<MessageView[]> {
-    const before = options.before ? sql`and m.sent_at < ${options.before}` : sql``;
-    const rows = await this.rows<Omit<MessageView, 'reactions'>>(
+    options: { before?: MessageCursor; around?: string; limit?: number } = {},
+  ): Promise<MessagePage> {
+    const limit = options.limit ?? 200;
+    const scope = sql`m.account_id = ${accountId} and m.chat_jid = ${chatJid} and m.type <> 'reaction'`;
+
+    let rows: Omit<MessageView, 'reactions'>[];
+    let hasOlder: boolean;
+    let hasNewer: boolean;
+
+    const anchor = options.around ? await this.cursorOf(accountId, chatJid, options.around) : null;
+    if (anchor) {
+      const half = Math.max(1, Math.floor(limit / 2));
+      const older = await this.messageRows(
+        sql`${scope} and (m.sent_at, m.message_id) <= (${anchor.sentAt}, ${anchor.messageId})`,
+        'desc',
+        half + 1,
+      );
+      const newer = await this.messageRows(
+        sql`${scope} and (m.sent_at, m.message_id) > (${anchor.sentAt}, ${anchor.messageId})`,
+        'asc',
+        half + 1,
+      );
+      hasOlder = older.length > half;
+      hasNewer = newer.length > half;
+      rows = [...older.slice(0, half).reverse(), ...newer.slice(0, half)];
+    } else {
+      const cursor = options.before
+        ? sql`and (m.sent_at, m.message_id) < (${options.before.sentAt}, ${options.before.messageId})`
+        : sql``;
+      const page = await this.messageRows(sql`${scope} ${cursor}`, 'desc', limit + 1);
+      hasOlder = page.length > limit;
+      hasNewer = options.before !== undefined;
+      rows = page.slice(0, limit).reverse();
+    }
+    return { messages: await this.withReactions(accountId, chatJid, rows), hasOlder, hasNewer };
+  }
+
+  /** Cursor of one message, or null when it is not in this chat. */
+  private async cursorOf(
+    accountId: string,
+    chatJid: string,
+    messageId: string,
+  ): Promise<MessageCursor | null> {
+    const [row] = await this.rows<MessageCursor>(
+      sql`select sent_at as "sentAt", message_id as "messageId" from messages
+        where account_id = ${accountId} and chat_jid = ${chatJid} and message_id = ${messageId}`,
+      ['sentAt'],
+    );
+    return row ?? null;
+  }
+
+  /** Message rows matching `where`, ordered by (sent_at, message_id) in `direction`. */
+  private messageRows(where: SQL, direction: 'asc' | 'desc', limit: number) {
+    const order =
+      direction === 'desc'
+        ? sql`m.sent_at desc, m.message_id desc`
+        : sql`m.sent_at asc, m.message_id asc`;
+    return this.rows<Omit<MessageView, 'reactions'>>(
       sql`
-      select * from (
-        select m.message_id as "messageId", m.sender_jid as "senderJid",
-          ${personName(sql`m.account_id`, sql`m.sender_jid`)} as "senderName",
-          m.from_me as "fromMe", m.sent_at as "sentAt", m.type, m.text,
-          m.quoted_message_id as "quotedMessageId",
-          q.text as "quotedText",
-          case when q.from_me then null else ${personName(sql`q.account_id`, sql`q.sender_jid`)} end as "quotedSenderName",
-          m.media_key as "mediaKey", m.media_status as "mediaStatus", m.media_mime as "mediaMime",
-          m.media_file_name as "mediaFileName", m.edited_at as "editedAt", m.deleted_at as "deletedAt"
-        from messages m
-        left join messages q on q.account_id = m.account_id and q.chat_jid = m.chat_jid
-          and q.message_id = m.quoted_message_id
-        where m.account_id = ${accountId} and m.chat_jid = ${chatJid} and m.type <> 'reaction' ${before}
-        order by m.sent_at desc
-        limit ${options.limit ?? 200}
-      ) page order by "sentAt" asc`,
+      select m.message_id as "messageId", m.sender_jid as "senderJid",
+        ${personName(sql`m.account_id`, sql`m.sender_jid`)} as "senderName",
+        m.from_me as "fromMe", m.sent_at as "sentAt", m.type, m.text,
+        m.quoted_message_id as "quotedMessageId",
+        q.text as "quotedText",
+        case when q.from_me then null else ${personName(sql`q.account_id`, sql`q.sender_jid`)} end as "quotedSenderName",
+        m.media_key as "mediaKey", m.media_status as "mediaStatus", m.media_mime as "mediaMime",
+        m.media_file_name as "mediaFileName", m.edited_at as "editedAt", m.deleted_at as "deletedAt"
+      from messages m
+      left join messages q on q.account_id = m.account_id and q.chat_jid = m.chat_jid
+        and q.message_id = m.quoted_message_id
+      where ${where}
+      order by ${order}
+      limit ${limit}`,
       ['sentAt', 'editedAt', 'deletedAt'],
     );
-    if (rows.length === 0) return [];
+  }
 
+  /** Attaches the current reactions (latest per sender, removals dropped) to each message. */
+  private async withReactions(
+    accountId: string,
+    chatJid: string,
+    rows: Omit<MessageView, 'reactions'>[],
+  ): Promise<MessageView[]> {
+    if (rows.length === 0) return [];
     const ids = rows.map((r) => r.messageId);
     const reactions = await this.rows<{ target: string; emoji: string; count: number }>(sql`
       select target, emoji, count(*)::int as count from (

@@ -5,6 +5,25 @@
 
 const LOCALE = 'en-GB';
 
+/**
+ * Every date is formatted in one explicit time zone, identical on server and client. Without it,
+ * the server (often UTC in Docker/systemd) and the browser (e.g. BST) render different text and
+ * React reports a hydration mismatch. Set NEXT_PUBLIC_TIME_ZONE to change it (build-time).
+ */
+export const TIME_ZONE = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/London';
+
+const dayKeyFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Calendar day (YYYY-MM-DD) of a date in TIME_ZONE. */
+function dayKey(date: Date): string {
+  return dayKeyFormat.format(date);
+}
+
 /** Human label for a JID when no name is known. Never shows a LID as if it were a phone number. */
 export function jidLabel(jid: string | null | undefined): string {
   if (!jid) return 'Unknown';
@@ -68,46 +87,58 @@ export function colorFor(seed: string): string {
 export function formatListTime(date: Date | null, now: Date = new Date()): string {
   if (!date) return '';
   if (sameDay(date, now)) {
-    return date.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(LOCALE, {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: TIME_ZONE,
+    });
   }
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+  if (dayKey(date).slice(0, 4) === dayKey(now).slice(0, 4)) {
+    return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: TIME_ZONE });
   }
-  return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString(LOCALE, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: TIME_ZONE,
+  });
 }
 
 /** Time of a message inside a conversation. */
 export function formatMessageTime(date: Date): string {
-  return date.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString(LOCALE, {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: TIME_ZONE,
+  });
 }
 
 /** Date separator label in a conversation. */
 export function formatDayLabel(date: Date, now: Date = new Date()): string {
   if (sameDay(date, now)) return 'Today';
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (sameDay(date, yesterday)) return 'Yesterday';
+  if (sameDay(date, new Date(now.getTime() - 24 * 60 * 60_000))) return 'Yesterday';
   return date.toLocaleDateString(LOCALE, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: TIME_ZONE,
   });
 }
 
 /** Full date and time, for tables and tooltips. */
 export function formatDateTime(date: Date | null): string {
   if (!date) return '';
-  return date.toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+  return date.toLocaleString(LOCALE, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: TIME_ZONE,
+  });
 }
 
-/** True when both dates fall on the same local calendar day. */
+/** True when both dates fall on the same calendar day in TIME_ZONE. */
 export function sameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+  return dayKey(a) === dayKey(b);
 }
 
 /** Builds a query string from defined values, e.g. withQuery('/chats', { account: 'a' }). */

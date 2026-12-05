@@ -8,8 +8,9 @@ import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import { Box, Button, Chip, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import type { ChatDetail, MessageView } from '@wa-archive/db';
 import Link from 'next/link';
-import { Fragment, useLayoutEffect, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
 import { displayName, formatDayLabel, jidLabel, sameDay, withQuery } from '../lib/format';
+import { encodeCursor } from '../lib/params';
 import { tokens } from '../theme';
 import { ContactAvatar } from './ContactAvatar';
 import { EmptyState } from './EmptyState';
@@ -19,8 +20,10 @@ import { MessageBubble } from './MessageBubble';
 export interface ConversationProps {
   chat: ChatDetail;
   messages: MessageView[];
-  /** Messages per page; when a full page is shown, older ones may exist. */
-  pageSize: number;
+  /** Older messages exist before this page. */
+  hasOlder: boolean;
+  /** Newer messages exist after this page (viewing history or a search hit). */
+  hasNewer: boolean;
   /** Account filter in the URL (kept on links). */
   account: string | null;
   filter: string | null;
@@ -35,7 +38,8 @@ const PIN_THRESHOLD = 120;
 export function Conversation({
   chat,
   messages,
-  pageSize,
+  hasOlder,
+  hasNewer,
   account,
   filter,
   focus,
@@ -47,15 +51,35 @@ export function Conversation({
   const isGroup = chat.type === 'group';
   const baseQuery = { account, filter, chatAccount: chat.accountId, chat: chat.jid };
 
-  // Scroll on first render and when a new message arrives while the user is at the bottom.
+  const content = useRef<HTMLDivElement>(null);
+  const focusedOnce = useRef(false);
+
+  // Initial position: the focused message (once), otherwise the newest message.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run only when the newest message changes
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const target = focus ? document.getElementById(`m-${focus}`) : null;
-    if (target) target.scrollIntoView({ block: 'center' });
-    else if (wasNearBottom.current) el.scrollTop = el.scrollHeight;
+    const target = focus && !focusedOnce.current ? document.getElementById(`m-${focus}`) : null;
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      focusedOnce.current = true;
+      wasNearBottom.current = false;
+    } else if (wasNearBottom.current && !hasNewer) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [lastId, focus]);
+
+  // Lazy images grow the content after the first scroll; stay pinned if the user was at the bottom.
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    const observer = new ResizeObserver(() => {
+      if (wasNearBottom.current && !hasNewer) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [hasNewer]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -134,14 +158,14 @@ export function Conversation({
             </Typography>
           </EmptyState>
         ) : (
-          <>
-            {messages.length >= pageSize && messages[0] && (
+          <Box ref={content}>
+            {hasOlder && messages[0] && (
               <Box sx={{ textAlign: 'center', my: 1 }}>
                 <Button
                   component={Link}
                   href={withQuery('/chats', {
                     ...baseQuery,
-                    before: messages[0].sentAt.toISOString(),
+                    before: encodeCursor(messages[0]),
                   })}
                   size="small"
                   variant="outlined"
@@ -176,7 +200,19 @@ export function Conversation({
                 </Fragment>
               );
             })}
-          </>
+            {hasNewer && (
+              <Box sx={{ textAlign: 'center', my: 1 }}>
+                <Button
+                  component={Link}
+                  href={withQuery('/chats', baseQuery)}
+                  size="small"
+                  variant="contained"
+                >
+                  Jump to latest
+                </Button>
+              </Box>
+            )}
+          </Box>
         )}
       </Box>
     </Box>

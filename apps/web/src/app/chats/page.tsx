@@ -4,7 +4,7 @@ import { AutoRefresh } from '../../components/AutoRefresh';
 import { ChatList } from '../../components/ChatList';
 import { Conversation } from '../../components/Conversation';
 import { EmptyState } from '../../components/EmptyState';
-import { chatFilter, dateParam, param, type SearchParams } from '../../lib/params';
+import { chatFilter, cursorParam, param, type SearchParams } from '../../lib/params';
 import { archive } from '../../lib/server/archive';
 
 /** Messages shown per conversation page. */
@@ -24,12 +24,13 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
     queries.listChats({ accountId: account ?? undefined, filter }),
     chatJid && chatAccount ? queries.getChat(chatAccount, chatJid) : Promise.resolve(null),
   ]);
-  const messages = chat
+  const page = chat
     ? await queries.listMessages(chat.accountId, chat.jid, {
-        before: dateParam(params, 'before'),
+        before: cursorParam(params, 'before'),
+        around: focus ?? undefined,
         limit: PAGE_SIZE,
       })
-    : [];
+    : null;
   const selected = chat ? { accountId: chat.accountId, jid: chat.jid } : null;
 
   return (
@@ -63,8 +64,9 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
           <Conversation
             key={`${chat.accountId}|${chat.jid}`}
             chat={chat}
-            messages={messages}
-            pageSize={PAGE_SIZE}
+            messages={page?.messages ?? []}
+            hasOlder={page?.hasOlder ?? false}
+            hasNewer={page?.hasNewer ?? false}
             account={account}
             filter={filter === 'all' ? null : filter}
             focus={focus}

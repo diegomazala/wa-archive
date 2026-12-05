@@ -142,7 +142,11 @@ export const chatMembers = pgTable(
     joinedAt: tstz('joined_at'),
     leftAt: tstz('left_at'),
   },
-  (t) => [primaryKey({ columns: [t.accountId, t.chatJid, t.memberJid] })],
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.chatJid, t.memberJid] }),
+    // "Groups in common" per contact.
+    index('chat_members_member_idx').on(t.accountId, t.memberJid),
+  ],
 );
 
 /**
@@ -195,7 +199,14 @@ export const messages = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.accountId, t.chatJid, t.messageId] }),
-    index('messages_chat_sent_idx').on(t.accountId, t.chatJid, t.sentAt.desc()),
+    // Keyset paging of a conversation on (sent_at, message_id).
+    index('messages_chat_sent_idx').on(t.accountId, t.chatJid, t.sentAt.desc(), t.messageId.desc()),
+    // "Last message from this person" (contacts page).
+    index('messages_sender_idx').on(t.accountId, t.senderJid, t.sentAt.desc()),
+    // Reaction lookup for the messages on screen.
+    index('messages_reactions_idx')
+      .on(t.accountId, t.chatJid, t.quotedMessageId, t.sentAt.desc())
+      .where(sql`${t.type} = 'reaction'`),
     index('messages_search_idx').using('gin', t.search),
   ],
 );

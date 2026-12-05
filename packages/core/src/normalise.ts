@@ -168,7 +168,14 @@ function normaliseUpsert(payload: UpsertPayload, ctx: NormaliseContext): ChangeS
   const sentAt = secondsToMs(msg?.messageTimestamp);
   if (!key || !messageId || !chatJid || sentAt === null) return changes;
 
-  const chatStub = { jid: chatJid, type: chatTypeOf(chatJid), name: null, lastMessageAt: sentAt };
+  // Reactions are not chat activity (the chat list previews the last real message).
+  const isReaction = Boolean(msg.message?.reactionMessage);
+  const chatStub = {
+    jid: chatJid,
+    type: chatTypeOf(chatJid),
+    name: null,
+    lastMessageAt: isReaction ? null : sentAt,
+  };
 
   // During offline catch-up Baileys merges later updates into the buffered upsert itself.
   if (!msg.message && isStub(msg.messageStubType, STUB_REVOKE)) {

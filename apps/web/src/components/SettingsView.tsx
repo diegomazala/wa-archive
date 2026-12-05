@@ -4,6 +4,7 @@
 
 import PhonelinkOutlinedIcon from '@mui/icons-material/PhonelinkOutlined';
 import {
+  Alert,
   Box,
   Chip,
   List,
@@ -11,6 +12,7 @@ import {
   ListItemAvatar,
   ListItemText,
   Paper,
+  Snackbar,
   Stack,
   Switch,
   Table,
@@ -24,7 +26,7 @@ import {
 import type { AccountStatus } from '@wa-archive/core';
 import type { AccountView, ChatListItem } from '@wa-archive/db';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useOptimistic, useState, useTransition } from 'react';
 import { setTrackedAction } from '../app/settings/actions';
 import { displayName, formatDateTime, jidLabel } from '../lib/format';
 import { ContactAvatar } from './ContactAvatar';
@@ -44,9 +46,12 @@ const STATUS_CHIP: Record<
 export function SettingsView({
   accounts,
   chats,
+  truncated,
 }: {
   accounts: AccountView[];
   chats: ChatListItem[];
+  /** True when more chats exist than were loaded. */
+  truncated: boolean;
 }) {
   if (accounts.length === 0) {
     return (
@@ -105,30 +110,45 @@ export function SettingsView({
           <code>pnpm listener pair &lt;id&gt;</code>.
         </Typography>
       </Paper>
-      <TrackingList chats={chats} />
+      <TrackingList chats={chats} truncated={truncated} />
     </Stack>
   );
 }
 
 /** Per-chat tracking switches with a name filter. */
-function TrackingList({ chats }: { chats: ChatListItem[] }) {
+function TrackingList({ chats, truncated }: { chats: ChatListItem[]; truncated: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // Optimistic overrides keyed by account|jid until the refreshed server data arrives.
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  // Optimistic switches: reverted automatically when the transition ends and server data refreshes.
+  const [optimistic, setOptimistic] = useOptimistic(
+    chats,
+    (current, change: { key: string; tracked: boolean }) =>
+      current.map((c) =>
+        `${c.accountId}|${c.jid}` === change.key ? { ...c, tracked: change.tracked } : c,
+      ),
+  );
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return needle
-      ? chats.filter((c) => displayName(c.name, c.jid).toLowerCase().includes(needle))
-      : chats;
-  }, [chats, filter]);
+      ? optimistic.filter((c) => displayName(c.name, c.jid).toLowerCase().includes(needle))
+      : optimistic;
+  }, [optimistic, filter]);
 
   const toggle = (chat: ChatListItem, tracked: boolean) => {
-    const key = `${chat.accountId}|${chat.jid}`;
-    setOverrides((o) => ({ ...o, [key]: tracked }));
     startTransition(async () => {
-      await setTrackedAction({ accountId: chat.accountId, chatJid: chat.jid, tracked });
+      setOptimistic({ key: `${chat.accountId}|${chat.jid}`, tracked });
+      try {
+        const ok = await setTrackedAction({
+          accountId: chat.accountId,
+          chatJid: chat.jid,
+          tracked,
+        });
+        if (!ok) setError('That chat no longer exists.');
+      } catch {
+        setError('Could not save the change. Is the database running?');
+      }
       router.refresh();
     });
   };
@@ -154,18 +174,22 @@ function TrackingList({ chats }: { chats: ChatListItem[] }) {
           onChange={(e) => setFilter(e.target.value)}
         />
       </Stack>
+      {truncated && (
+        <Alert severity="info" sx={{ mb: 1 }}>
+          Showing the {chats.length} most recently active chats. Use{' '}
+          <code>pnpm listener track</code> for older ones.
+        </Alert>
+      )}
       <List dense sx={{ opacity: pending ? 0.7 : 1 }}>
         {visible.map((chat) => {
-          const key = `${chat.accountId}|${chat.jid}`;
-          const tracked = overrides[key] ?? chat.tracked;
           const name = displayName(chat.name, chat.jid);
           return (
             <ListItem
-              key={key}
+              key={`${chat.accountId}|${chat.jid}`}
               secondaryAction={
                 <Switch
                   edge="end"
-                  checked={tracked}
+                  checked={chat.tracked}
                   onChange={(e) => toggle(chat, e.target.checked)}
                   slotProps={{ input: { 'aria-label': `Track ${name}` } }}
                 />
@@ -187,6 +211,11 @@ function TrackingList({ chats }: { chats: ChatListItem[] }) {
           );
         })}
       </List>
+      <Snackbar open={error !== null} autoHideDuration={6000} onClose={() => setError(null)}>
+        <Alert severity="error" onClose={() => setError(null)} variant="filled">
+          {error}
+        </Alert>
+      </Snackbar>
     </Paper>
   );
 }

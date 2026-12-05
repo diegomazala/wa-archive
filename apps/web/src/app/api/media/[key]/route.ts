@@ -1,14 +1,17 @@
 /**
- * Streams a stored media blob. Keys are validated as sha256 hex, so no path ever comes from the
- * client. Only image/video/audio render inline; everything else downloads, so a malicious file
- * (e.g. HTML) can never execute in the app's origin.
+ * Streams a stored media blob.
+ *
+ * Security: keys are validated as sha256 hex (no client-controlled paths). The MIME type comes
+ * from the sender and is untrusted, so only an allowlist of passive raster/audio/video formats is
+ * served inline. Everything else, notably image/svg+xml and text/html which can carry script, is
+ * forced to download as octet-stream. A sandboxing CSP and nosniff apply to every response.
  */
 
+import 'server-only';
 import { Readable } from 'node:stream';
 import { isMediaKey } from '@wa-archive/storage';
+import { baseMime, isInlineMedia } from '../../../../lib/mime';
 import { archive } from '../../../../lib/server/archive';
-
-const INLINE_TYPES = /^(image|video|audio)\//;
 
 export async function GET(_request: Request, { params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;
@@ -19,11 +22,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ key
   const stream = meta ? await media.open(key) : null;
   if (!meta || !stream) return new Response('Not found', { status: 404 });
 
-  const mime = meta.mime ?? 'application/octet-stream';
+  const mime = baseMime(meta.mime);
+  const inline = isInlineMedia(mime);
   const headers = new Headers({
-    'content-type': INLINE_TYPES.test(mime) ? mime : 'application/octet-stream',
-    'content-disposition': INLINE_TYPES.test(mime) ? 'inline' : 'attachment',
+    'content-type': inline ? mime : 'application/octet-stream',
+    'content-disposition': inline ? 'inline' : 'attachment',
     'x-content-type-options': 'nosniff',
+    'content-security-policy': "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
     // Content-addressed: the bytes behind a key never change.
     'cache-control': 'private, max-age=31536000, immutable',
   });

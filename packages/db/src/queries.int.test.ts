@@ -131,23 +131,28 @@ describe.skipIf(!TEST_DATABASE_URL)('PgArchiveQueries', () => {
   });
 
   it('lists messages chronologically with quotes, reactions and LID-resolved senders', async () => {
-    const direct = await queries.listMessages(A, ALICE);
+    const { messages: direct, hasOlder, hasNewer } = await queries.listMessages(A, ALICE);
     expect(direct.map((m) => m.messageId)).toEqual(['d1', 'd2']);
+    expect([hasOlder, hasNewer]).toEqual([false, false]);
     expect(direct[1]).toMatchObject({
       quotedText: 'Can you clean the windows on Tuesday?',
       quotedSenderName: 'Alice',
       reactions: [{ emoji: '👍', count: 1 }],
     });
 
-    const group = await queries.listMessages(A, GROUP);
+    const { messages: group } = await queries.listMessages(A, GROUP);
     expect(group[0]).toMatchObject({
       senderName: 'Alice',
       mediaStatus: 'stored',
       mediaKey: 'b'.repeat(64),
     });
 
-    const page = await queries.listMessages(A, ALICE, { before: new Date(T0 + 1000), limit: 10 });
-    expect(page.map((m) => m.messageId)).toEqual(['d1']);
+    const page = await queries.listMessages(A, ALICE, {
+      before: { sentAt: new Date(T0 + 2000), messageId: 'd2' },
+      limit: 10,
+    });
+    expect(page.messages.map((m) => m.messageId)).toEqual(['d1']);
+    expect(page.hasNewer).toBe(true);
   });
 
   it('lists groups, members and contacts', async () => {
@@ -184,7 +189,46 @@ describe.skipIf(!TEST_DATABASE_URL)('PgArchiveQueries', () => {
     ]);
     const [chat] = await queries.listChats({ filter: 'direct' });
     expect(chat?.lastMessageAt).toEqual(new Date(T0 + 2000));
-    const [first] = await queries.listMessages(A, ALICE);
+    const [first] = (await queries.listMessages(A, ALICE)).messages;
     expect(first?.sentAt).toEqual(new Date(T0));
+  });
+
+  it('pages without losing messages that share a timestamp, and centres on a focus', async () => {
+    const writer = new PgArchiveWriter(conn.db);
+    const burst = Array.from({ length: 7 }, (_, i) =>
+      msg({
+        chatJid: BOB,
+        messageId: `b${i}`,
+        senderJid: BOB,
+        sentAt: T0 + Math.floor(i / 5) * 1000,
+        text: `#${i}`,
+      }),
+    );
+    await writer.apply(
+      A,
+      {
+        ...emptyChangeSet(),
+        chats: [{ jid: BOB, type: 'direct', name: null, lastMessageAt: null }],
+        messages: burst,
+      },
+      true,
+    );
+
+    const seen: string[] = [];
+    let page = await queries.listMessages(A, BOB, { limit: 2 });
+    seen.unshift(...page.messages.map((m) => m.messageId));
+    while (page.hasOlder) {
+      const first = page.messages[0];
+      if (!first) break;
+      page = await queries.listMessages(A, BOB, { limit: 2, before: first });
+      seen.unshift(...page.messages.map((m) => m.messageId));
+    }
+    expect(new Set(seen).size).toBe(7);
+
+    const around = await queries.listMessages(A, BOB, { around: 'b3', limit: 4 });
+    expect(around.messages.map((m) => m.messageId)).toContain('b3');
+    expect(around.hasOlder && around.hasNewer).toBe(true);
+    // Unknown focus falls back to the latest page.
+    expect((await queries.listMessages(A, BOB, { around: 'nope', limit: 2 })).hasNewer).toBe(false);
   });
 });

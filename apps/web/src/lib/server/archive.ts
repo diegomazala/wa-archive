@@ -3,6 +3,7 @@
  * read model, admin and media storage built on it. Never import this from a client component.
  */
 
+import 'server-only';
 import { join, resolve } from 'node:path';
 import { connect, type DbConnection, PgArchiveQueries, PgChatAdmin } from '@wa-archive/db';
 import { LocalMediaStorage } from '@wa-archive/storage';

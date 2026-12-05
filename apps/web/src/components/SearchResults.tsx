@@ -39,9 +39,6 @@ export function Highlighted({ snippet }: { snippet: string }) {
   return <>{parts}</>;
 }
 
-/** One hour after the hit, so the conversation page that loads around it includes the message. */
-const PAGE_ANCHOR_MS = 60 * 60_000;
-
 /** Result list for a query. */
 export function SearchResults({
   query,
@@ -83,7 +80,6 @@ export function SearchResults({
                 chatAccount: hit.accountId,
                 chat: hit.chatJid,
                 focus: hit.messageId,
-                before: new Date(hit.sentAt.getTime() + PAGE_ANCHOR_MS).toISOString(),
               })}
               sx={{ alignItems: 'flex-start', px: 2 }}
             >
