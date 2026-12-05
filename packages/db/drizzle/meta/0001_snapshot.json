@@ -1,5 +1,5 @@
 {
-  "id": "16f4a19f-9aac-420b-8ed2-77638cc43ee8",
+  "id": "874ef98a-c71d-45b9-a62a-cae8a0b5022f",
   "prevId": "c73e7a63-1429-4948-9b45-5500cef4544f",
   "version": "7",
   "dialect": "postgresql",
@@ -402,7 +402,7 @@
           "name": "account_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "mime": {
           "name": "mime",
@@ -448,7 +448,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -722,6 +722,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "raw_events_message_id_idx": {
+          "name": "raw_events_message_id_idx",
+          "columns": [
+            {
+              "expression": "(\"payload\"->'message'->'key'->>'id')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"raw_events\".\"event_type\" = 'messages.upsert'",
           "concurrently": false,
           "method": "btree",
           "with": {}

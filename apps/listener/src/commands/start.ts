@@ -72,6 +72,9 @@ export async function startCommand(ctx: AppContext, onlyAccount?: string): Promi
     // Recover anything left over from a previous run before going live.
     await ctx.ingest.drainSpool();
     await retryUnprocessed(ctx);
+    await ctx.mediaStorage.cleanupTemp();
+    await ctx.media.resumePending();
+    ctx.media.startSweeper();
 
     const settled = await Promise.allSettled(
       runnable.map((id) =>
@@ -95,9 +98,8 @@ export async function startCommand(ctx: AppContext, onlyAccount?: string): Promi
     ctx.logger.info({ results }, 'listeners stopped');
     return Object.values(results).every((r) => r === 'stopped') ? 0 : 1;
   } finally {
-    if (ctx.media.pending > 0)
-      ctx.logger.info({ pending: ctx.media.pending }, 'finishing media downloads');
-    await ctx.media.drain();
+    // Unfinished downloads stay `pending` and resume on the next start.
+    await ctx.media.stop();
     await health?.close();
     for (const lock of locks) lock.release();
   }

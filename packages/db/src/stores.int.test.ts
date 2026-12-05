@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PgAccountStore } from './accountStore.ts';
 import { PgArchiveWriter } from './archiveWriter.ts';
+import { PgChatAdmin } from './chatAdmin.ts';
 import type { DbConnection } from './client.ts';
 import { PgMediaIndex } from './mediaIndex.ts';
 import { PgRawEventStore } from './rawEventStore.ts';
@@ -267,5 +268,58 @@ describe.skipIf(!TEST_DATABASE_URL)('Postgres stores', () => {
       { id: 'T', status: null, key: null },
     ]);
     expect(await conn.db.select().from(media)).toHaveLength(1);
+  });
+
+  it('never downgrades stored media and resumes pending media from raw events', async () => {
+    const image = (messageId: string) =>
+      message({
+        messageId,
+        type: 'image',
+        media: { mime: 'image/jpeg', fileName: null, sizeBytes: 4 },
+      });
+    await writer.apply(
+      ACCOUNT,
+      {
+        ...emptyChangeSet(),
+        chats: [{ jid: PN, type: 'direct', name: null, lastMessageAt: 1 }],
+        messages: [image('S'), image('P')],
+      },
+      true,
+    );
+    const index = new PgMediaIndex(conn.db);
+    const refS = { accountId: ACCOUNT, chatJid: PN, messageId: 'S' };
+    const refP = { accountId: ACCOUNT, chatJid: PN, messageId: 'P' };
+    await index.recordStored(
+      refS,
+      { key: 'c'.repeat(64), sizeBytes: 4, storagePath: 'cc/c' },
+      'image/jpeg',
+    );
+    await index.setStatus(refS, 'failed');
+    expect(await index.needsDownload(refS)).toBe(false);
+    expect(await index.needsDownload(refP)).toBe(true);
+
+    const rawMessage = {
+      key: { remoteJid: PN, id: 'P' },
+      message: { imageMessage: { mediaKey: 'a2V5' } },
+    };
+    await raw.append(
+      ACCOUNT,
+      'messages.upsert',
+      { type: 'notify', message: rawMessage },
+      new Date(),
+    );
+    expect(await index.pendingMedia(10)).toEqual([
+      { ref: refP, mime: 'image/jpeg', sizeBytes: 4, rawMessage },
+    ]);
+
+    // Untracked chats are never downloaded.
+    await new PgChatAdmin(conn.db).setTracked(ACCOUNT, PN, false);
+    expect(await index.needsDownload(refP)).toBe(false);
+    expect(await index.pendingMedia(10)).toEqual([]);
+    const [row] = await conn.db
+      .select({ status: messages.mediaStatus })
+      .from(messages)
+      .where(eq(messages.messageId, 'S'));
+    expect(row?.status).toBe('stored');
   });
 });

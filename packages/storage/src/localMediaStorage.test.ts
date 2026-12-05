@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MediaTooLargeError } from '@wa-archive/core';
 import { describe, expect, it } from 'vitest';
 import { LocalMediaStorage } from './localMediaStorage.ts';
 
@@ -52,5 +53,34 @@ describe('LocalMediaStorage', () => {
     const storage = new LocalMediaStorage(mkdtempSync(join(tmpdir(), 'wa-media-')));
     expect(await storage.open('../../etc/passwd')).toBeNull();
     expect(await storage.open('a'.repeat(64))).toBeNull();
+  });
+
+  it('enforces the size limit on actual bytes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'wa-media-'));
+    const storage = new LocalMediaStorage(root);
+    await expect(storage.put(chunks('12345', '6789'), { maxBytes: 8 })).rejects.toBeInstanceOf(
+      MediaTooLargeError,
+    );
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+    await expect(storage.put(chunks('1234'), { maxBytes: 8 })).resolves.toMatchObject({
+      sizeBytes: 4,
+    });
+  });
+
+  it('repairs a torn blob and cleans up stale temp files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'wa-media-'));
+    const storage = new LocalMediaStorage(root);
+    const blob = await storage.put(chunks('complete'));
+    writeFileSync(join(root, blob.storagePath), 'torn');
+    await storage.put(chunks('complete'));
+    const stream = await storage.open(blob.key);
+    expect(stream && (await readAll(stream))).toBe('complete');
+
+    mkdirSync(join(root, 'tmp'), { recursive: true });
+    writeFileSync(join(root, 'tmp', 'stale'), 'x');
+    utimesSync(join(root, 'tmp', 'stale'), new Date(0), new Date(0));
+    writeFileSync(join(root, 'tmp', 'fresh'), 'x');
+    expect(await storage.cleanupTemp()).toBe(1);
+    expect(readdirSync(join(root, 'tmp'))).toEqual(['fresh']);
   });
 });

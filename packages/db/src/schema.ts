@@ -61,6 +61,10 @@ export const rawEvents = pgTable(
   },
   (t) => [
     index('raw_events_account_received_idx').on(t.accountId, t.receivedAt),
+    // Finds the raw upsert of a message (used to resume pending media downloads).
+    index('raw_events_message_id_idx')
+      .on(sql`(${t.payload}->'message'->'key'->>'id')`)
+      .where(sql`${t.eventType} = 'messages.upsert'`),
     // Speeds up "what failed?" and "what is still pending?" queries.
     index('raw_events_unprocessed_idx').on(t.id).where(sql`${t.processedAt} is null`),
   ],
@@ -148,9 +152,8 @@ export const chatMembers = pgTable(
  */
 export const media = pgTable('media', {
   key: text('key').primaryKey(),
-  accountId: text('account_id')
-    .notNull()
-    .references(() => accounts.id, { onDelete: 'cascade' }),
+  // Shared blobs outlive the account that stored them first (other accounts may reference them).
+  accountId: text('account_id').references(() => accounts.id, { onDelete: 'set null' }),
   mime: text('mime'),
   sizeBytes: bigint('size_bytes', { mode: 'number' }),
   storagePath: text('storage_path'),

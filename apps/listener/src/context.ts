@@ -35,6 +35,7 @@ export interface AppContext {
   ingest: IngestService;
   source: BaileysSource;
   media: MediaService;
+  mediaStorage: LocalMediaStorage;
   /** Releases the DB pool. */
   close(): Promise<void>;
 }
@@ -47,6 +48,7 @@ export function createContext(): AppContext {
   const accounts = new PgAccountStore(db.db);
   const raw = new PgRawEventStore(db.db);
   const auth = new FileAuthStateStore(config.dataDir);
+  const mediaStorage = new LocalMediaStorage(join(config.dataDir, 'media'));
   const ingest = new IngestService({
     raw,
     writer: new PgArchiveWriter(db.db),
@@ -66,11 +68,12 @@ export function createContext(): AppContext {
     source: new BaileysSource(auth, logger),
     media: new MediaService({
       downloader: new BaileysMediaDownloader(),
-      storage: new LocalMediaStorage(join(config.dataDir, 'media')),
+      storage: mediaStorage,
       index: new PgMediaIndex(db.db),
       logger,
       maxBytes: config.mediaMaxBytes,
     }),
+    mediaStorage,
     close: () => db.close(),
   };
 }

@@ -82,10 +82,21 @@ export interface StoredBlob {
   storagePath: string;
 }
 
+/** Thrown by MediaStorage.put when the content exceeds the allowed size. */
+export class MediaTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`media exceeds ${maxBytes} bytes`);
+    this.name = 'MediaTooLargeError';
+  }
+}
+
 /** Content-addressed blob storage for media (local disk now, GCS later). */
 export interface MediaStorage {
-  /** Stores a stream and returns its content address. Writing the same bytes twice is a no-op. */
-  put(data: AsyncIterable<Uint8Array>): Promise<StoredBlob>;
+  /**
+   * Stores a stream and returns its content address. Writing the same bytes twice is a no-op.
+   * @throws MediaTooLargeError when more than `maxBytes` arrive (the partial write is discarded).
+   */
+  put(data: AsyncIterable<Uint8Array>, options?: { maxBytes?: number }): Promise<StoredBlob>;
   /** Opens a stored blob, or returns null when it does not exist. */
   open(key: string): Promise<AsyncIterable<Uint8Array> | null>;
 }
@@ -97,12 +108,28 @@ export interface MessageRef {
   messageId: string;
 }
 
+/** A message whose media still has to be downloaded, with what the downloader needs. */
+export interface PendingMedia {
+  ref: MessageRef;
+  mime: string | null;
+  sizeBytes: number | null;
+  /** The raw message as persisted in raw_events (JSON; byte fields as base64 or BufferJSON). */
+  rawMessage: unknown;
+}
+
 /** Records media download outcomes against messages. */
 export interface MediaIndex {
   /** Registers a stored blob and links it to the message (status becomes `stored`). */
   recordStored(ref: MessageRef, blob: StoredBlob, mime: string | null): Promise<void>;
-  /** Sets a non-stored outcome (`failed`, `expired`, `skipped`). */
+  /** Sets a non-stored outcome (`failed`, `expired`, `skipped`). Never downgrades `stored`. */
   setStatus(ref: MessageRef, status: Exclude<MediaStatus, 'stored'>): Promise<void>;
+  /** True while the media is still `pending` and its chat is tracked. */
+  needsDownload(ref: MessageRef): Promise<boolean>;
+  /**
+   * Pending media of tracked chats, oldest first, with the raw message needed to download it.
+   * Used to resume downloads after a restart, a crash or a full queue.
+   */
+  pendingMedia(limit: number): Promise<PendingMedia[]>;
 }
 
 /** Marker stored in place of a purged raw payload. */
