@@ -1,0 +1,64 @@
+/**
+ * Composition root: the only place that knows concrete implementations.
+ * Everything else receives its dependencies through constructors (Dependency Inversion).
+ */
+
+import { join } from 'node:path';
+import {
+  connect,
+  type DbConnection,
+  PgAccountStore,
+  PgArchiveWriter,
+  PgChatAdmin,
+  PgRawEventStore,
+} from '@wa-archive/db';
+import { type Config, loadConfig } from './config.ts';
+import { FileEventSpool } from './ingest/eventSpool.ts';
+import { IngestService } from './ingest/ingestService.ts';
+import { createLogger, type Logger } from './logger.ts';
+import { FileAuthStateStore } from './whatsapp/authState.ts';
+import { BaileysSource } from './whatsapp/baileysSource.ts';
+
+/** Fully wired application services. */
+export interface AppContext {
+  config: Config;
+  logger: Logger;
+  db: DbConnection;
+  accounts: PgAccountStore;
+  raw: PgRawEventStore;
+  chats: PgChatAdmin;
+  auth: FileAuthStateStore;
+  ingest: IngestService;
+  source: BaileysSource;
+  /** Releases the DB pool. */
+  close(): Promise<void>;
+}
+
+/** Builds the application from environment configuration. */
+export function createContext(): AppContext {
+  const config = loadConfig();
+  const logger = createLogger(config.logLevel);
+  const db = connect(config.databaseUrl);
+  const accounts = new PgAccountStore(db.db);
+  const raw = new PgRawEventStore(db.db);
+  const auth = new FileAuthStateStore(config.dataDir);
+  const ingest = new IngestService({
+    raw,
+    writer: new PgArchiveWriter(db.db),
+    captureMode: config.captureMode,
+    logger,
+    spool: new FileEventSpool(join(config.dataDir, 'spool', 'events.jsonl')),
+  });
+  return {
+    config,
+    logger,
+    db,
+    accounts,
+    raw,
+    chats: new PgChatAdmin(db.db),
+    auth,
+    ingest,
+    source: new BaileysSource(auth, logger),
+    close: () => db.close(),
+  };
+}

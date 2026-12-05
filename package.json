@@ -1,0 +1,24 @@
+{
+  "name": "wa-archive",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "db:generate": "pnpm --filter @wa-archive/db generate",
+    "db:migrate": "pnpm --filter @wa-archive/db migrate",
+    "listener": "pnpm --filter @wa-archive/listener cli"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^22",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
