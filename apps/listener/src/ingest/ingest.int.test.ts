@@ -126,7 +126,7 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
       ],
     ];
     for (const [type, payload] of events) {
-      expect(await service.ingest(ACCOUNT, type, toJsonSafe(payload))).not.toBe('failed');
+      expect((await service.ingest(ACCOUNT, type, toJsonSafe(payload))).outcome).not.toBe('failed');
     }
   }
 
@@ -220,10 +220,14 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
     });
 
     // First message arrives while the chat is untracked: dropped and purged.
-    expect(await allowlist.ingest(ACCOUNT, 'messages.upsert', text('early', TS))).toBe('dropped');
+    expect((await allowlist.ingest(ACCOUNT, 'messages.upsert', text('early', TS))).outcome).toBe(
+      'dropped',
+    );
     // The user turns tracking on; later messages are stored.
     expect(await new PgChatAdmin(conn.db).setTracked(ACCOUNT, PN, true)).toBe(true);
-    expect(await allowlist.ingest(ACCOUNT, 'messages.upsert', text('late', TS + 1))).toBe('stored');
+    expect((await allowlist.ingest(ACCOUNT, 'messages.upsert', text('late', TS + 1))).outcome).toBe(
+      'stored',
+    );
 
     // Rebuild: archive tables are emptied, chat_tracking is not.
     await conn.db.execute(sql`truncate messages, chats, contacts, chat_members`);

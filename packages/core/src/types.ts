@@ -47,6 +47,13 @@ export interface ChatRecord {
   lastMessageAt: number | null;
 }
 
+/**
+ * Download state of a message's media:
+ * pending → stored | failed (network/decrypt error) | expired (gone from WhatsApp servers) |
+ * skipped (larger than the configured limit).
+ */
+export type MediaStatus = 'pending' | 'stored' | 'failed' | 'expired' | 'skipped';
+
 /** Describes downloadable media attached to a message (download itself happens later). */
 export interface MediaDescriptor {
   mime: string | null;

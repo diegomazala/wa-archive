@@ -6,7 +6,7 @@ It links to a phone as a **linked device** (like WhatsApp Web) using [Baileys](h
 
 > ⚠️ Baileys is an unofficial client, and using it is against WhatsApp's terms. The number can be banned. This project keeps the risk low by **never sending anything**: no messages, no read receipts, no presence, no media re-upload requests. The risk is still not zero. Turn on WhatsApp's own chat backup on every phone you link. Details are in [Risks](#risks).
 
-Status: phases 1–3 of [docs/PLAN.md](docs/PLAN.md) are done (scaffold, pairing + raw capture, normalisation). Media download, the health endpoint and the web UI come next.
+Status: phases 1–5 of [docs/PLAN.md](docs/PLAN.md) are done: scaffold, pairing + raw capture, normalisation, media capture and the health endpoint. The web UI comes next.
 
 ## Requirements
 
@@ -40,6 +40,19 @@ pnpm listener start --account diego # just one
 ```
 
 Ctrl+C stops it cleanly. The listener reconnects by itself after network drops, with exponential backoff (1 s up to 5 min). If you unlink the device on the phone, the account is marked `logged_out` and is not retried.
+
+## Media
+
+Images, video, voice notes, documents and stickers from tracked chats are downloaded in the background into `data/media/<ab>/<sha256>`. Identical files are stored once.
+
+- `MEDIA_MAX_MB` (default 64) skips larger files. The limit is checked against the declared size and enforced on the bytes actually received.
+- Every message with media has a `media_status`: `pending` → `stored`, `failed`, `expired` (gone from WhatsApp's servers) or `skipped`.
+- Anything left `pending` (full queue, shutdown, crash, or messages rebuilt by `replay`) is picked up again from `raw_events` at start and every 5 minutes.
+- Expired media is never re-requested from the sender's phone, because that would mean sending something to WhatsApp.
+
+## Health
+
+While `start` runs, `curl -f http://127.0.0.1:4100/health` returns JSON with each account's state, last event time and event counts, plus the media queue size. It returns HTTP 200 when every account is connected and 503 otherwise. Set `HEALTH_PORT=0` to disable it.
 
 ## Other commands
 
@@ -104,5 +117,4 @@ After changing `packages/db/src/schema.ts`, run `pnpm db:generate` and commit th
 ## Known limitations (v1)
 
 - The same person can end up with two contact rows: one keyed by phone number and one by LID, when an event only carried the LID.
-- Media is described (type, mime, size, caption) but not downloaded yet. That's phase 4.
 - A message edited before its original arrives keeps the original text. This is rare.

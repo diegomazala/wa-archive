@@ -32,6 +32,9 @@ importers:
       '@wa-archive/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@wa-archive/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       baileys:
         specifier: 7.1.0
         version: 7.1.0(sharp@0.35.6(@types/node@22.20.7))
@@ -81,6 +84,12 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+
+  packages/storage:
+    dependencies:
+      '@wa-archive/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
