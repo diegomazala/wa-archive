@@ -13,7 +13,10 @@
     "test": "vitest run",
     "db:generate": "pnpm --filter @wa-archive/db generate",
     "db:migrate": "pnpm --filter @wa-archive/db migrate",
-    "listener": "pnpm --filter @wa-archive/listener cli"
+    "listener": "pnpm --filter @wa-archive/listener cli",
+    "demo:seed": "pnpm --filter @wa-archive/listener demo:seed",
+    "web": "pnpm --filter @wa-archive/web dev",
+    "web:build": "pnpm --filter @wa-archive/web build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

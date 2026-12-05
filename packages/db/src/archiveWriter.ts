@@ -205,6 +205,20 @@ async function insertMessages(tx: Tx, accountId: string, list: MessageRecord[]):
     )
     // Re-delivered messages must not undo later edits or deletions.
     .onConflictDoNothing();
+
+  // Keep chat ordering right even when an event carried no chat timestamp.
+  const latestByChat = new Map<string, number>();
+  // Reactions don't count as activity, matching the last-message preview in the chat list.
+  for (const m of rows) {
+    if (m.type === 'reaction') continue;
+    latestByChat.set(m.chatJid, Math.max(latestByChat.get(m.chatJid) ?? 0, m.sentAt));
+  }
+  for (const [chatJid, latest] of latestByChat) {
+    await tx
+      .update(chats)
+      .set({ lastMessageAt: sql`greatest(${chats.lastMessageAt}, ${new Date(latest)})` })
+      .where(and(eq(chats.accountId, accountId), eq(chats.jid, chatJid)));
+  }
 }
 
 async function applyEdits(tx: Tx, accountId: string, list: MessageEdit[]): Promise<void> {

@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "cli": "tsx src/cli.ts"
+    "cli": "tsx src/cli.ts",
+    "demo:seed": "tsx src/scripts/seedDemo.ts"
   },
   "dependencies": {
     "@hapi/boom": "10.0.1",
