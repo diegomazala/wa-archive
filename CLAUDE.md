@@ -13,7 +13,9 @@ Read `docs/PLAN.md` (the spec) and `README.md` before changing anything.
 
 - `packages/core`: pure (no I/O, no deps). Domain types, normalisers, tracking policy, storage ports.
 - `packages/db`: Drizzle schema plus Postgres implementations of the ports. Schema change → `pnpm db:generate`, then commit the SQL.
-- `apps/listener`: Baileys adapter (`whatsapp/`), ingest, reconnect loop, CLI. Wiring lives only in `context.ts`.
+- `packages/storage`: content-addressed media storage (local disk).
+- `apps/listener`: Baileys adapter (`whatsapp/`), ingest, media capture, health, reconnect loop, CLI. Wiring lives only in `context.ts`.
+- `apps/web`: Next.js App Router + MUI. Server pages read via `PgArchiveQueries` (`lib/server/archive.ts`). Client components may import **types only** from `@wa-archive/db`; runtime values must come from `@wa-archive/core` (pure), or the DB driver ends up in the browser bundle.
 - Dependency direction: apps → db → core. Services depend on interfaces from `core/ports.ts` or `whatsapp/source.ts`.
 
 ## Conventions
@@ -26,7 +28,4 @@ Read `docs/PLAN.md` (the spec) and `README.md` before changing anything.
 
 ## Next phases
 
-4. Media download (`downloadMediaMessage` **without** `reuploadRequest`), sha256-keyed `MediaStorage`.
-5. Health endpoint on 127.0.0.1:4100.
-6. Next.js + MUI web UI (read-only, plus the `tracked` toggle).
 7. Backup script.

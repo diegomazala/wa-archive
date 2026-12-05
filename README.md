@@ -6,7 +6,7 @@ It links to a phone as a **linked device** (like WhatsApp Web) using [Baileys](h
 
 > ⚠️ Baileys is an unofficial client, and using it is against WhatsApp's terms. The number can be banned. This project keeps the risk low by **never sending anything**: no messages, no read receipts, no presence, no media re-upload requests. The risk is still not zero. Turn on WhatsApp's own chat backup on every phone you link. Details are in [Risks](#risks).
 
-Status: phases 1–5 of [docs/PLAN.md](docs/PLAN.md) are done: scaffold, pairing + raw capture, normalisation, media capture and the health endpoint. The web UI comes next.
+Status: phases 1–6 of [docs/PLAN.md](docs/PLAN.md) are done: listener, media capture, health endpoint and the web UI.
 
 ## Requirements
 
@@ -53,6 +53,25 @@ Images, video, voice notes, documents and stickers from tracked chats are downlo
 ## Health
 
 While `start` runs, `curl -f http://127.0.0.1:4100/health` returns JSON with each account's state, last event time and event counts, plus the media queue size. It returns HTTP 200 when every account is connected and 503 otherwise. Set `HEALTH_PORT=0` to disable it.
+
+## Web UI
+
+```bash
+pnpm web            # dev server on http://127.0.0.1:3000
+pnpm web:build && pnpm --filter @wa-archive/web start   # production build
+```
+
+It's a Gmail-style, read-only UI built with Next.js and Material UI:
+
+- **Chats:** chat list with filters (All, Direct, Groups, Tracked) and the conversation next to it. Conversations show quotes, reactions, media, edits and deletions (deleted text is kept and marked). The page refreshes every 5 seconds.
+- **Groups:** a table of groups, plus members with their roles and join/leave dates.
+- **Contacts:** a sortable, filterable table of everyone seen.
+- **Search:** full-text search with highlighted matches. Clicking a result jumps to the message.
+- **Settings:** account status and a per-chat **tracked** switch. This is the only write the UI makes, and it goes to the local database only, never to WhatsApp.
+
+The account switcher in the top bar filters every page. The server binds to 127.0.0.1 and has no login, so don't expose it on a network as it is.
+
+To try the UI without pairing a phone, run `pnpm demo:seed`. It creates a clearly fictional `demo` account.
 
 ## Other commands
 

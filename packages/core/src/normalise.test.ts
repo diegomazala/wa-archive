@@ -306,3 +306,21 @@ describe('messageEventChatJids', () => {
     expect(messageEventChatJids('contacts.upsert', [])).toBeNull();
   });
 });
+
+describe('chat activity', () => {
+  it('does not bump chat activity for reactions', () => {
+    const changes = normaliseEvent(
+      'messages.upsert',
+      {
+        message: {
+          key: { remoteJid: PN, id: 'RX' },
+          message: { reactionMessage: { text: '👍', key: { id: 'M1' } } },
+          messageTimestamp: TS,
+        },
+      },
+      ctx,
+    );
+    expect(changes.messages[0]?.type).toBe('reaction');
+    expect(changes.chats[0]?.lastMessageAt).toBeNull();
+  });
+});
