@@ -28,4 +28,4 @@ Read `docs/PLAN.md` (the spec) and `README.md` before changing anything.
 
 ## Status
 
-All plan phases are implemented. Backup/restore lives in `apps/listener/src/scripts/backup.ts`.
+All plan phases are implemented. Backup/restore lives in `apps/listener/src/scripts/backup.ts` (CLI entry: `backupCli.ts`).

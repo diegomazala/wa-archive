@@ -76,12 +76,16 @@ To try the UI without pairing a phone, run `pnpm demo:seed`. It creates a clearl
 ## Backup and restore
 
 ```bash
-pnpm backup                         # → backups/<timestamp>/ (database.dump, media.tar.gz, manifest.json)
-pnpm backup --include-auth          # also WhatsApp session keys (store securely!)
-pnpm restore backups/<timestamp> --yes   # replaces the current database and media
+pnpm backup                              # → backups/<timestamp>/ (database.dump, media/spool tarballs, manifest.json)
+pnpm backup --include-auth               # also WhatsApp session keys (store securely!)
+pnpm restore backups/<timestamp> --yes   # replaces the database and the archived data folders
 ```
 
-When the docker compose Postgres is running, `pg_dump`/`pg_restore` run inside the container, so their version always matches the server. Otherwise the host's tools are used. Stop the listener and the web app before restoring. `backups/` is gitignored.
+- Backups are private to your user (0700/0600). A folder appears under its final name only when complete.
+- Restore checks the manifest and the archives first. It refuses archives containing links or files outside their folder, then replaces the database in a **single transaction**. If anything fails, nothing is changed. Data folders are swapped in only after the database restore succeeds.
+- When the docker compose Postgres is running and `DATABASE_URL` points at it, `pg_dump`/`pg_restore` run inside the container, so their version matches the server. Otherwise the host's tools are used.
+- If you restore a backup from an older schema, run `pnpm db:migrate` afterwards (the restore warns you).
+- Stop the listener and the web app before restoring. `backups/` is gitignored.
 
 Auth state is excluded by default because it lets whoever holds it read the account. Without it, re-link each phone with `pair` after a restore.
 
