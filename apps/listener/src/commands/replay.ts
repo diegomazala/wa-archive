@@ -25,7 +25,7 @@ export async function replayCommand(ctx: AppContext, options: ReplayOptions): Pr
 
   for await (const event of ctx.raw.iterate(options)) {
     // Replay never purges: it must be able to run on emptied tables without losing anything.
-    counts[await ctx.ingest.process(event, { purgeUntracked: false })]++;
+    counts[(await ctx.ingest.process(event, { purgeUntracked: false })).outcome]++;
     total++;
     if (total % 1000 === 0) ctx.logger.info({ total, ...counts }, 'replay progress');
   }

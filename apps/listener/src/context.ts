@@ -10,14 +10,18 @@ import {
   PgAccountStore,
   PgArchiveWriter,
   PgChatAdmin,
+  PgMediaIndex,
   PgRawEventStore,
 } from '@wa-archive/db';
+import { LocalMediaStorage } from '@wa-archive/storage';
 import { type Config, loadConfig } from './config.ts';
 import { FileEventSpool } from './ingest/eventSpool.ts';
 import { IngestService } from './ingest/ingestService.ts';
 import { createLogger, type Logger } from './logger.ts';
+import { MediaService } from './media/mediaService.ts';
 import { FileAuthStateStore } from './whatsapp/authState.ts';
 import { BaileysSource } from './whatsapp/baileysSource.ts';
+import { BaileysMediaDownloader } from './whatsapp/mediaDownloader.ts';
 
 /** Fully wired application services. */
 export interface AppContext {
@@ -30,6 +34,7 @@ export interface AppContext {
   auth: FileAuthStateStore;
   ingest: IngestService;
   source: BaileysSource;
+  media: MediaService;
   /** Releases the DB pool. */
   close(): Promise<void>;
 }
@@ -59,6 +64,13 @@ export function createContext(): AppContext {
     auth,
     ingest,
     source: new BaileysSource(auth, logger),
+    media: new MediaService({
+      downloader: new BaileysMediaDownloader(),
+      storage: new LocalMediaStorage(join(config.dataDir, 'media')),
+      index: new PgMediaIndex(db.db),
+      logger,
+      maxBytes: config.mediaMaxBytes,
+    }),
     close: () => db.close(),
   };
 }

@@ -2,6 +2,8 @@
 
 import { AccountRunner } from '../accountRunner.ts';
 import type { AppContext } from '../context.ts';
+import { startHealthServer } from '../health/healthServer.ts';
+import { StatusRegistry } from '../health/statusRegistry.ts';
 import { type AccountLock, acquireAccountLock } from '../whatsapp/lock.ts';
 
 /** Starts listeners and blocks until Ctrl+C / SIGTERM or every account has stopped. */
@@ -42,11 +44,28 @@ export async function startCommand(ctx: AppContext, onlyAccount?: string): Promi
     { accounts: runnable, captureMode: ctx.config.captureMode },
     'starting listeners (listen-only)',
   );
+  const status = new StatusRegistry();
+  const health =
+    ctx.config.healthPort > 0
+      ? await startHealthServer(ctx.config.healthPort, status, () => ctx.media.pending).catch(
+          (error: unknown) => {
+            ctx.logger.warn(
+              { err: error, port: ctx.config.healthPort },
+              'health endpoint not started',
+            );
+            return null;
+          },
+        )
+      : null;
+  if (health) ctx.logger.info(`health: http://127.0.0.1:${ctx.config.healthPort}/health`);
+
   const runner = new AccountRunner({
     source: ctx.source,
     accounts: ctx.accounts,
     ingest: ctx.ingest,
     logger: ctx.logger,
+    media: ctx.media,
+    status,
   });
 
   try {
@@ -76,6 +95,10 @@ export async function startCommand(ctx: AppContext, onlyAccount?: string): Promi
     ctx.logger.info({ results }, 'listeners stopped');
     return Object.values(results).every((r) => r === 'stopped') ? 0 : 1;
   } finally {
+    if (ctx.media.pending > 0)
+      ctx.logger.info({ pending: ctx.media.pending }, 'finishing media downloads');
+    await ctx.media.drain();
+    await health?.close();
     for (const lock of locks) lock.release();
   }
 }

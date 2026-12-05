@@ -200,6 +200,7 @@ async function insertMessages(tx: Tx, accountId: string, list: MessageRecord[]):
         mediaMime: m.media?.mime ?? null,
         mediaFileName: m.media?.fileName ?? null,
         mediaSizeBytes: m.media?.sizeBytes ?? null,
+        mediaStatus: m.media ? ('pending' as const) : null,
       })),
     )
     // Re-delivered messages must not undo later edits or deletions.

@@ -13,6 +13,9 @@ const EnvSchema = z.object({
   // Safe default: nothing is stored until a chat is explicitly tracked.
   CAPTURE_MODE: z.enum(['all', 'allowlist']).default('allowlist'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  MEDIA_MAX_MB: z.coerce.number().positive().default(64),
+  // 0 disables the endpoint.
+  HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(4100),
 });
 
 /** Validated runtime configuration. */
@@ -22,6 +25,10 @@ export interface Config {
   dataDir: string;
   captureMode: 'all' | 'allowlist';
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
+  /** Media larger than this (bytes) is not downloaded. */
+  mediaMaxBytes: number;
+  /** Port of the local health endpoint; 0 = disabled. */
+  healthPort: number;
 }
 
 /**
@@ -41,11 +48,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid configuration:\n${issues}`);
   }
-  const { DATABASE_URL, DATA_DIR, CAPTURE_MODE, LOG_LEVEL } = parsed.data;
+  const { DATABASE_URL, DATA_DIR, CAPTURE_MODE, LOG_LEVEL, MEDIA_MAX_MB, HEALTH_PORT } =
+    parsed.data;
   return {
     databaseUrl: DATABASE_URL,
     dataDir: isAbsolute(DATA_DIR) ? DATA_DIR : resolve(REPO_ROOT, DATA_DIR),
     captureMode: CAPTURE_MODE,
     logLevel: LOG_LEVEL,
+    mediaMaxBytes: Math.round(MEDIA_MAX_MB * 1024 * 1024),
+    healthPort: HEALTH_PORT,
   };
 }

@@ -5,8 +5,10 @@
 
 import type { AccountStatus, AccountStore, ArchivedEventType } from '@wa-archive/core';
 import { Backoff } from './backoff.ts';
+import type { StatusRegistry } from './health/statusRegistry.ts';
 import type { IngestService } from './ingest/ingestService.ts';
 import type { Logger } from './logger.ts';
+import type { MediaService } from './media/mediaService.ts';
 import { toJsonSafe } from './serialise.ts';
 import type {
   CloseReason,
@@ -30,6 +32,10 @@ export interface AccountRunnerDeps {
   accounts: AccountStore;
   ingest: IngestService;
   logger: Logger;
+  /** Optional background media capture for stored messages. */
+  media?: MediaService;
+  /** Optional live status for the health endpoint. */
+  status?: StatusRegistry;
   /** Factory so each account gets its own backoff state. */
   createBackoff?: () => Backoff;
   /** Interval for `last_seen_at` heartbeats and liveness logs. */
@@ -73,6 +79,7 @@ export class AccountRunner {
       if (signal.aborted) break;
 
       if (reason === 'logged_out') {
+        this.deps.status?.setState(accountId, 'logged_out');
         await status('logged_out');
         log.error(
           'device was unlinked or the session is no longer valid; run `pair` again to re-link',
@@ -80,10 +87,12 @@ export class AccountRunner {
         return 'logged_out';
       }
       if (reason === 'replaced') {
+        this.deps.status?.setState(accountId, 'replaced');
         await status('disconnected');
         log.error('session replaced by another client (is a second listener running?); stopping');
         return 'replaced';
       }
+      this.deps.status?.setState(accountId, 'disconnected');
       await status('disconnected');
       if (reason === 'restart_required') {
         log.info('restart requested by WhatsApp; reconnecting now');
@@ -94,6 +103,7 @@ export class AccountRunner {
       await this.sleep(delay, signal);
     }
 
+    this.deps.status?.setState(accountId, 'stopped');
     await status('disconnected');
     return 'stopped';
   }
@@ -121,6 +131,7 @@ export class AccountRunner {
     status: StatusWriter,
   ): Promise<{ reason: CloseReason; connectedForMs: number }> {
     const log = this.deps.logger.child({ accountId });
+    this.deps.status?.setState(accountId, 'connecting');
     let openedAt: number | null = null;
     let heartbeat: NodeJS.Timeout | undefined;
     let eventCount = 0;
@@ -133,6 +144,7 @@ export class AccountRunner {
     const onConnection = (event: ConnectionEvent) => {
       if (event.kind === 'open') {
         openedAt = Date.now();
+        this.deps.status?.setState(accountId, 'connected');
         log.info({ meJid: event.meJid }, 'connected (listen-only)');
         void status('connected', { meJid: event.meJid, meLid: event.meLid });
         heartbeat = setInterval(() => {
@@ -160,7 +172,14 @@ export class AccountRunner {
         onConnection,
         onEvent: async (eventType: ArchivedEventType, payload: unknown) => {
           eventCount++;
-          await this.deps.ingest.ingest(accountId, eventType, toJsonSafe(payload));
+          const result = await this.deps.ingest.ingest(accountId, eventType, toJsonSafe(payload));
+          this.deps.status?.recordEvent(accountId, result.outcome);
+          if (eventType === 'messages.upsert' && this.deps.media) {
+            // The original payload still holds media keys as real Buffers, needed to decrypt.
+            const original = (payload as { message?: unknown }).message;
+            for (const record of result.stored)
+              this.deps.media.enqueue(accountId, record, original);
+          }
         },
       });
       if (signal.aborted) stop();

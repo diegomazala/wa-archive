@@ -48,7 +48,10 @@ function setup(script: { open: boolean; close: CloseReason }[]) {
   const ingested: unknown[] = [];
   const sleeps: number[] = [];
   const ingest = {
-    ingest: async (_a: string, _t: string, p: unknown) => void ingested.push(p),
+    ingest: async (_a: string, _t: string, p: unknown) => {
+      ingested.push(p);
+      return { outcome: 'stored', stored: [] };
+    },
   } as unknown as IngestService;
   const runner = new AccountRunner({
     source,

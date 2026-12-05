@@ -3,7 +3,13 @@
  * chat or group can be visible from several paired phones.
  */
 
-import type { AccountStatus, ChatType, MemberRole, MessageType } from '@wa-archive/core';
+import type {
+  AccountStatus,
+  ChatType,
+  MediaStatus,
+  MemberRole,
+  MessageType,
+} from '@wa-archive/core';
 import { type SQL, sql } from 'drizzle-orm';
 import {
   bigint,
@@ -135,7 +141,11 @@ export const chatMembers = pgTable(
   (t) => [primaryKey({ columns: [t.accountId, t.chatJid, t.memberJid] })],
 );
 
-/** Downloaded media, content-addressed by sha256 (filled in by phase 4). */
+/**
+ * Stored media blobs, content-addressed by sha256 so a file forwarded to several chats or seen by
+ * several accounts is kept once. Only successful downloads live here; per-message download state
+ * is `messages.media_status`. `account_id` records the account that first stored the blob.
+ */
 export const media = pgTable('media', {
   key: text('key').primaryKey(),
   accountId: text('account_id')
@@ -144,7 +154,7 @@ export const media = pgTable('media', {
   mime: text('mime'),
   sizeBytes: bigint('size_bytes', { mode: 'number' }),
   storagePath: text('storage_path'),
-  status: text('status').$type<'stored' | 'failed' | 'expired'>().notNull(),
+  status: text('status').$type<'stored'>().notNull(),
   createdAt: tstz('created_at').notNull().defaultNow(),
 });
 
@@ -168,6 +178,8 @@ export const messages = pgTable(
     mediaFileName: text('media_file_name'),
     mediaSizeBytes: bigint('media_size_bytes', { mode: 'number' }),
     mediaKey: text('media_key').references(() => media.key),
+    /** Download state; null when the message has no media. */
+    mediaStatus: text('media_status').$type<MediaStatus>(),
     editedAt: tstz('edited_at'),
     deletedAt: tstz('deleted_at'),
     /**

@@ -9,8 +9,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PgAccountStore } from './accountStore.ts';
 import { PgArchiveWriter } from './archiveWriter.ts';
 import type { DbConnection } from './client.ts';
+import { PgMediaIndex } from './mediaIndex.ts';
 import { PgRawEventStore } from './rawEventStore.ts';
-import { chatMembers, chats, contacts, messages } from './schema.ts';
+import { chatMembers, chats, contacts, media, messages } from './schema.ts';
 import { openTestDb, resetTestDb, TEST_DATABASE_URL } from './testing.ts';
 
 const ACCOUNT = 'test';
@@ -223,5 +224,48 @@ describe.skipIf(!TEST_DATABASE_URL)('Postgres stores', () => {
     const rows = await conn.db.select().from(contacts);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ jid: PN, lid, name: 'Alice', pushName: 'Ali' });
+  });
+
+  it('tracks media download state and dedupes blobs across messages', async () => {
+    const image = (messageId: string) =>
+      message({
+        messageId,
+        type: 'image',
+        media: { mime: 'image/jpeg', fileName: null, sizeBytes: 4 },
+      });
+    await writer.apply(
+      ACCOUNT,
+      {
+        ...emptyChangeSet(),
+        messages: [image('A'), image('B'), image('C'), message({ messageId: 'T' })],
+      },
+      true,
+    );
+
+    const index = new PgMediaIndex(conn.db);
+    const blob = { key: 'a'.repeat(64), sizeBytes: 4, storagePath: `aa/${'a'.repeat(64)}` };
+    await index.recordStored(
+      { accountId: ACCOUNT, chatJid: PN, messageId: 'A' },
+      blob,
+      'image/jpeg',
+    );
+    await index.recordStored(
+      { accountId: ACCOUNT, chatJid: PN, messageId: 'B' },
+      blob,
+      'image/jpeg',
+    );
+    await index.setStatus({ accountId: ACCOUNT, chatJid: PN, messageId: 'C' }, 'expired');
+
+    const rows = await conn.db
+      .select({ id: messages.messageId, status: messages.mediaStatus, key: messages.mediaKey })
+      .from(messages)
+      .orderBy(messages.messageId);
+    expect(rows).toEqual([
+      { id: 'A', status: 'stored', key: blob.key },
+      { id: 'B', status: 'stored', key: blob.key },
+      { id: 'C', status: 'expired', key: null },
+      { id: 'T', status: null, key: null },
+    ]);
+    expect(await conn.db.select().from(media)).toHaveLength(1);
   });
 });
