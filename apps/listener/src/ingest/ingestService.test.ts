@@ -8,12 +8,18 @@ import {
 } from '@wa-archive/core';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
+import type { EventSpool, SpooledEvent } from './eventSpool.ts';
 import { IngestService } from './ingestService.ts';
 
 /** In-memory RawEventStore fake. */
 class FakeRawStore implements RawEventStore {
   events: (StoredRawEvent & { processed: boolean; error: string | null })[] = [];
+  failAppends = 0;
   async append(accountId: string, eventType: string, payload: unknown, receivedAt: Date) {
+    if (this.failAppends > 0) {
+      this.failAppends--;
+      throw new Error('db unavailable');
+    }
     const id = this.events.length + 1;
     this.events.push({
       id,
@@ -70,17 +76,32 @@ const upsert = {
   },
 };
 
+/** In-memory spool fake. */
+class MemorySpool implements EventSpool {
+  events: SpooledEvent[] = [];
+  async write(event: SpooledEvent) {
+    this.events.push(event);
+  }
+  async drain(handle: (event: SpooledEvent) => Promise<void>) {
+    const pending = this.events.splice(0);
+    for (const event of pending) await handle(event);
+    return pending.length;
+  }
+}
+
 function setup(captureMode: 'all' | 'allowlist') {
   const raw = new FakeRawStore();
   const writer = new FakeWriter();
+  const spool = new MemorySpool();
   const service = new IngestService({
     raw,
     writer,
     captureMode,
+    spool,
     logger: pino({ level: 'silent' }),
     now: () => new Date(1_733_400_100_000),
   });
-  return { raw, writer, service };
+  return { raw, writer, service, spool };
 }
 
 describe('IngestService', () => {
@@ -121,15 +142,55 @@ describe('IngestService', () => {
 
   it('marks unknown event types as processed with nothing written', async () => {
     const { raw, writer, service } = setup('all');
-    const outcome = await service.process({
-      id: await raw.append('acc', 'presence.update', {}, new Date()),
-      accountId: 'acc',
-      eventType: 'presence.update',
-      payload: {},
-      receivedAt: new Date(),
-    });
+    const outcome = await service.process(
+      {
+        id: await raw.append('acc', 'presence.update', {}, new Date()),
+        accountId: 'acc',
+        eventType: 'presence.update',
+        payload: {},
+        receivedAt: new Date(),
+      },
+      { purgeUntracked: true },
+    );
     expect(outcome).toBe('empty');
     expect(writer.applied).toEqual([]);
     expect(raw.events[0]?.processed).toBe(true);
+  });
+
+  it('purges untracked edit protocol messages even though the normaliser ignores them', async () => {
+    const { raw, service } = setup('allowlist');
+    const editProtocol = {
+      type: 'notify',
+      message: {
+        key: { remoteJid: PN, id: 'P1' },
+        message: { protocolMessage: { type: 14, editedMessage: { conversation: 'secret' } } },
+        messageTimestamp: 1_733_400_000,
+      },
+    };
+    expect(await service.ingest('acc', 'messages.upsert', editProtocol)).toBe('dropped');
+    expect(raw.events[0]?.payload).toEqual(PURGED_PAYLOAD);
+  });
+
+  it('never purges during replay', async () => {
+    const { raw, service } = setup('allowlist');
+    const id = await raw.append('acc', 'messages.upsert', upsert, new Date());
+    const event = raw.events[0] as StoredRawEvent;
+    expect(await service.process({ ...event, id }, { purgeUntracked: false })).toBe('dropped');
+    expect(raw.events[0]?.payload).toEqual(upsert);
+  });
+
+  it('retries a failed raw insert once, then spools and later drains', async () => {
+    const { raw, writer, service, spool } = setup('all');
+    raw.failAppends = 1;
+    expect(await service.ingest('acc', 'messages.upsert', upsert)).toBe('stored');
+
+    raw.failAppends = 2;
+    expect(await service.ingest('acc', 'messages.upsert', upsert)).toBe('spooled');
+    expect(spool.events).toHaveLength(1);
+
+    expect(await service.drainSpool()).toBe(1);
+    expect(spool.events).toHaveLength(0);
+    expect(raw.events).toHaveLength(2);
+    expect(writer.applied).toHaveLength(2);
   });
 });

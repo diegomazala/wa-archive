@@ -32,6 +32,8 @@ export async function pairCommand(
     return 0;
   }
 
+  // Leftovers of an unfinished pairing (e.g. a code never entered) must not be reused.
+  await ctx.auth.remove(accountId);
   const lock = acquireAccountLock(ctx.auth.dirOf(accountId));
   try {
     await ctx.accounts.upsert({ id: accountId, label: options.label });

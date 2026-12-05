@@ -1,5 +1,6 @@
 /** Small account/chat admin commands: `unpair`, `chats`, `track`, `accounts`. */
 
+import { normaliseJid } from '@wa-archive/core';
 import type { AppContext } from '../context.ts';
 import { assertAccountId } from '../whatsapp/authState.ts';
 import { acquireAccountLock } from '../whatsapp/lock.ts';
@@ -49,14 +50,18 @@ export async function trackCommand(
   chatJid: string,
   tracked: boolean,
 ): Promise<number> {
-  const ok = await ctx.chats.setTracked(accountId, chatJid, tracked);
+  // Accept a bare phone number ("447700900123") as well as a full JID.
+  const jid = /^\+?\d+$/.test(chatJid)
+    ? `${chatJid.replace('+', '')}@s.whatsapp.net`
+    : (normaliseJid(chatJid) ?? chatJid);
+  const ok = await ctx.chats.setTracked(accountId, jid, tracked);
   if (!ok) {
     console.error(
-      `Chat ${chatJid} not found for "${accountId}". List chats with: pnpm listener chats ${accountId}`,
+      `Chat ${jid} not found for "${accountId}". List chats with: pnpm listener chats ${accountId}`,
     );
     return 1;
   }
-  console.log(`${tracked ? 'Tracking' : 'Stopped tracking'} ${chatJid}.`);
+  console.log(`${tracked ? 'Tracking' : 'Stopped tracking'} ${jid}.`);
   return 0;
 }
 

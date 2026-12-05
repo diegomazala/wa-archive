@@ -3,7 +3,15 @@
  * ("connection replaced") and look like suspicious behaviour. A PID lock file prevents that.
  */
 
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 /** Handle to release an acquired lock. */
@@ -39,7 +47,14 @@ export function acquireAccountLock(dir: string, pid: number = process.pid): Acco
     if (Number.isInteger(holder) && holder !== pid && isAlive(holder)) {
       throw new Error(`Account is already running in process ${holder} (lock: ${path}).`);
     }
-    writeFileSync(path, String(pid));
+    // Stale lock: replace it atomically, then re-read. If two processes race for the same stale
+    // lock, both renames succeed but only the last one stays, and the other sees a foreign PID.
+    const tmp = `${path}.${pid}`;
+    writeFileSync(tmp, String(pid));
+    renameSync(tmp, path);
+    if (readFileSync(path, 'utf8') !== String(pid)) {
+      throw new Error(`Account was just claimed by another process (lock: ${path}).`);
+    }
   }
   return {
     release: () => {

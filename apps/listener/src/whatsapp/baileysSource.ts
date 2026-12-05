@@ -113,6 +113,11 @@ export class BaileysSource implements WhatsAppSource {
       version: await this.resolveVersion(),
       auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLogger) },
       logger: baileysLogger,
+      // We connect explicitly and never let Baileys reconnect: reconnect policy lives in
+      // AccountRunner. This mode also flushes buffered events on close, whereas the legacy
+      // auto-connect mode destroys the socket and drops events still buffered (already acked).
+      autoConnect: false,
+      reconnect: false,
       // Passive by design: appear offline, no full-history request, no link-preview uploads.
       markOnlineOnConnect: false,
       syncFullHistory: false,
@@ -129,6 +134,30 @@ export class BaileysSource implements WhatsAppSource {
     // Serialises batches: Baileys does not await one handler before invoking the next.
     let queue: Promise<void> = Promise.resolve();
 
+    /** Emits the single close event of this session. */
+    const emitClose = (statusCode: number | null, message: string | null) => {
+      if (closed) return;
+      closed = true;
+      handlers.onConnection({
+        kind: 'close',
+        reason: closeReasonOf(statusCode),
+        statusCode,
+        message,
+      });
+    };
+
+    /** Requests a pairing code once; on failure ends the session so `pair` fails visibly. */
+    const requestPairingCode = async (phone: string) => {
+      pairingRequested = true;
+      try {
+        const code = await sock.requestPairingCode(phone.replace(/\D/g, ''));
+        handlers.onConnection({ kind: 'pairing-code', code });
+      } catch (error) {
+        log.error({ err: error }, 'pairing code request failed');
+        await sock.destroy();
+      }
+    };
+
     sock.ev.process((events) => {
       queue = queue
         .then(async () => {
@@ -136,11 +165,9 @@ export class BaileysSource implements WhatsAppSource {
 
           const update = events['connection.update'];
           if (update?.qr && !closed) {
-            if (options.pairingPhone && !pairingRequested) {
-              pairingRequested = true;
-              const code = await sock.requestPairingCode(options.pairingPhone.replace(/\D/g, ''));
-              handlers.onConnection({ kind: 'pairing-code', code });
-            } else if (!options.pairingPhone) {
+            if (options.pairingPhone) {
+              if (!pairingRequested) await requestPairingCode(options.pairingPhone);
+            } else {
               handlers.onConnection({ kind: 'qr', qr: update.qr });
             }
           }
@@ -156,32 +183,38 @@ export class BaileysSource implements WhatsAppSource {
             const payload = events[eventType];
             if (!payload) continue;
             for (const item of splitEvent(eventType, payload)) {
-              await handlers.onEvent(eventType, item);
+              // Isolated per item: one bad event must never cost the rest of the batch.
+              try {
+                await handlers.onEvent(eventType, item);
+              } catch (error) {
+                log.error({ err: error, eventType }, 'event handler failed');
+              }
             }
           }
 
-          if (update?.connection === 'close' && !closed) {
-            closed = true;
+          if (update?.connection === 'close') {
             const error = update.lastDisconnect?.error as Boom | undefined;
-            const statusCode = error?.output?.statusCode ?? null;
-            handlers.onConnection({
-              kind: 'close',
-              reason: closeReasonOf(statusCode),
-              statusCode,
-              message: error?.message ?? null,
-            });
+            emitClose(error?.output?.statusCode ?? null, error?.message ?? null);
           }
         })
         .catch((error: unknown) => {
-          // A handler failure must not kill the socket; ingest records per-event errors itself.
           log.error({ err: error }, 'event batch handler failed');
         });
     });
 
+    // A failed initial connect may not surface as a connection.update, so report it here too.
+    sock.connect().catch((error: unknown) => {
+      const boom = error as Partial<Boom>;
+      queue = queue.then(() =>
+        emitClose(boom.output?.statusCode ?? null, boom.message ?? 'connect failed'),
+      );
+    });
+
     return {
       close: async () => {
-        // end() closes the WebSocket only; logout() would unlink the device, which we never do.
-        sock.end(undefined);
+        // destroy() closes the WebSocket (flushing buffered events) without logging out; logout
+        // would unlink the device, which we never do.
+        await sock.destroy();
         await queue;
       },
     };

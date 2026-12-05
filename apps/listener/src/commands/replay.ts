@@ -14,11 +14,18 @@ export interface ReplayOptions {
 
 /** Replays raw events in order and prints a summary. */
 export async function replayCommand(ctx: AppContext, options: ReplayOptions): Promise<number> {
-  const counts: Record<IngestOutcome, number> = { stored: 0, dropped: 0, empty: 0, failed: 0 };
+  const counts: Record<IngestOutcome, number> = {
+    stored: 0,
+    dropped: 0,
+    empty: 0,
+    failed: 0,
+    spooled: 0,
+  };
   let total = 0;
 
   for await (const event of ctx.raw.iterate(options)) {
-    counts[await ctx.ingest.process(event)]++;
+    // Replay never purges: it must be able to run on emptied tables without losing anything.
+    counts[await ctx.ingest.process(event, { purgeUntracked: false })]++;
     total++;
     if (total % 1000 === 0) ctx.logger.info({ total, ...counts }, 'replay progress');
   }

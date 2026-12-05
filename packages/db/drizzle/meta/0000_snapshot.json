@@ -1,5 +1,5 @@
 {
-  "id": "185799e7-d007-4b22-90fc-7458f7348824",
+  "id": "c73e7a63-1429-4948-9b45-5500cef4544f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -134,6 +134,66 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.chat_tracking": {
+      "name": "chat_tracking",
+      "schema": "",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chat_jid": {
+          "name": "chat_jid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tracked": {
+          "name": "tracked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "chat_tracking_account_id_accounts_id_fk": {
+          "name": "chat_tracking_account_id_accounts_id_fk",
+          "tableFrom": "chat_tracking",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "chat_tracking_account_id_chat_jid_pk": {
+          "name": "chat_tracking_account_id_chat_jid_pk",
+          "columns": [
+            "account_id",
+            "chat_jid"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.chats": {
       "name": "chats",
       "schema": "",
@@ -161,12 +221,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "tracked": {
-          "name": "tracked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
         },
         "last_message_at": {
           "name": "last_message_at",

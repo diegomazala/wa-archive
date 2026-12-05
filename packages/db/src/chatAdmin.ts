@@ -6,7 +6,7 @@
 import type { ChatType } from '@wa-archive/core';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
-import { chats, contacts, messages } from './schema.ts';
+import { chats, chatTracking, contacts, messages } from './schema.ts';
 
 /** One row of the chat overview. */
 export interface ChatSummary {
@@ -36,12 +36,16 @@ export class PgChatAdmin {
         displayName: sql<
           string | null
         >`coalesce(${chats.name}, ${contacts.name}, ${contacts.pushName})`,
-        tracked: chats.tracked,
+        tracked: sql<boolean>`coalesce(${chatTracking.tracked}, false)`,
         messageCount,
         lastMessageAt: chats.lastMessageAt,
       })
       .from(chats)
       .leftJoin(contacts, and(eq(contacts.accountId, chats.accountId), eq(contacts.jid, chats.jid)))
+      .leftJoin(
+        chatTracking,
+        and(eq(chatTracking.accountId, chats.accountId), eq(chatTracking.chatJid, chats.jid)),
+      )
       .where(eq(chats.accountId, accountId))
       .orderBy(sql`${chats.lastMessageAt} desc nulls last`, desc(chats.updatedAt));
   }
@@ -51,11 +55,19 @@ export class PgChatAdmin {
    * Applies to messages received from now on; already dropped content cannot be recovered.
    */
   async setTracked(accountId: string, chatJid: string, tracked: boolean): Promise<boolean> {
-    const rows = await this.db
-      .update(chats)
-      .set({ tracked, updatedAt: new Date() })
+    const known = await this.db
+      .select({ jid: chats.jid })
+      .from(chats)
       .where(and(eq(chats.accountId, accountId), eq(chats.jid, chatJid)))
-      .returning({ jid: chats.jid });
-    return rows.length > 0;
+      .limit(1);
+    if (known.length === 0) return false;
+    await this.db
+      .insert(chatTracking)
+      .values({ accountId, chatJid, tracked })
+      .onConflictDoUpdate({
+        target: [chatTracking.accountId, chatTracking.chatJid],
+        set: { tracked, updatedAt: new Date() },
+      });
+    return true;
   }
 }

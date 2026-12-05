@@ -10,6 +10,7 @@ import {
   messages,
   PgAccountStore,
   PgArchiveWriter,
+  PgChatAdmin,
   PgRawEventStore,
 } from '@wa-archive/db';
 import { openTestDb, resetTestDb, TEST_DATABASE_URL } from '@wa-archive/db/testing';
@@ -137,7 +138,6 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
           jid: chats.jid,
           name: chats.name,
           type: chats.type,
-          tracked: chats.tracked,
           lastMessageAt: chats.lastMessageAt,
         })
         .from(chats)
@@ -173,14 +173,12 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
         jid: GROUP,
         name: 'Team South',
         type: 'group',
-        tracked: true,
         lastMessageAt: new Date(TS * 1000),
       },
       {
         jid: PN,
         name: null,
         type: 'direct',
-        tracked: true,
         lastMessageAt: new Date((TS + 10) * 1000),
       },
     ]);
@@ -195,7 +193,9 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
     await feed();
     const before = await snapshot();
     await conn.db.execute(sql`truncate messages, chats, contacts, chat_members`);
-    for await (const event of raw.iterate({ accountId: ACCOUNT })) await service.process(event);
+    for await (const event of raw.iterate({ accountId: ACCOUNT })) {
+      await service.process(event, { purgeUntracked: false });
+    }
     expect(await snapshot()).toEqual(before);
   });
 
@@ -205,5 +205,37 @@ describe.skipIf(!TEST_DATABASE_URL)('ingest end-to-end', () => {
       sql`select message_id from messages where search @@ plainto_tsquery('simple', 'wednesday')`,
     );
     expect(hits.rows).toEqual([{ message_id: 'D1' }]);
+  });
+
+  it('allowlist: tracking survives a rebuild and replay never purges', async () => {
+    const allowlist = new IngestService({
+      raw,
+      writer: new PgArchiveWriter(conn.db),
+      captureMode: 'allowlist',
+      logger: pino({ level: 'silent' }),
+    });
+    const text = (id: string, ts: number) => ({
+      type: 'notify',
+      message: { key: { remoteJid: PN, id }, message: { conversation: id }, messageTimestamp: ts },
+    });
+
+    // First message arrives while the chat is untracked: dropped and purged.
+    expect(await allowlist.ingest(ACCOUNT, 'messages.upsert', text('early', TS))).toBe('dropped');
+    // The user turns tracking on; later messages are stored.
+    expect(await new PgChatAdmin(conn.db).setTracked(ACCOUNT, PN, true)).toBe(true);
+    expect(await allowlist.ingest(ACCOUNT, 'messages.upsert', text('late', TS + 1))).toBe('stored');
+
+    // Rebuild: archive tables are emptied, chat_tracking is not.
+    await conn.db.execute(sql`truncate messages, chats, contacts, chat_members`);
+    for await (const event of raw.iterate({ accountId: ACCOUNT })) {
+      await allowlist.process(event, { purgeUntracked: false });
+    }
+    const rows = await conn.db.select({ id: messages.messageId }).from(messages);
+    expect(rows).toEqual([{ id: 'late' }]);
+    const payloads = await conn.db.execute(sql`select payload from raw_events order by id`);
+    expect(payloads.rows.map((r) => JSON.stringify(r.payload).includes('late'))).toEqual([
+      false,
+      true,
+    ]);
   });
 });

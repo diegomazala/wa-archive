@@ -3,6 +3,7 @@
  * Everything else receives its dependencies through constructors (Dependency Inversion).
  */
 
+import { join } from 'node:path';
 import {
   connect,
   type DbConnection,
@@ -12,6 +13,7 @@ import {
   PgRawEventStore,
 } from '@wa-archive/db';
 import { type Config, loadConfig } from './config.ts';
+import { FileEventSpool } from './ingest/eventSpool.ts';
 import { IngestService } from './ingest/ingestService.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { FileAuthStateStore } from './whatsapp/authState.ts';
@@ -45,6 +47,7 @@ export function createContext(): AppContext {
     writer: new PgArchiveWriter(db.db),
     captureMode: config.captureMode,
     logger,
+    spool: new FileEventSpool(join(config.dataDir, 'spool', 'events.jsonl')),
   });
   return {
     config,

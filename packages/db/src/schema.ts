@@ -82,7 +82,25 @@ export const contacts = pgTable(
   ],
 );
 
-/** Conversations (1:1 and groups). `tracked` controls whether message content is stored. */
+/**
+ * The user's privacy decision per chat: whether message content is stored.
+ * Deliberately separate from `chats`: archive tables are rebuildable by replay, but this table is
+ * user input and must survive a rebuild (otherwise replay would re-default and purge everything).
+ */
+export const chatTracking = pgTable(
+  'chat_tracking',
+  {
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    chatJid: text('chat_jid').notNull(),
+    tracked: boolean('tracked').notNull(),
+    updatedAt: tstz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.chatJid] })],
+);
+
+/** Conversations (1:1 and groups). Tracking lives in `chat_tracking`. */
 export const chats = pgTable(
   'chats',
   {
@@ -92,7 +110,6 @@ export const chats = pgTable(
     jid: text('jid').notNull(),
     type: text('type').$type<ChatType>().notNull(),
     name: text('name'),
-    tracked: boolean('tracked').notNull(),
     lastMessageAt: tstz('last_message_at'),
     updatedAt: tstz('updated_at').notNull().defaultNow(),
   },
@@ -169,4 +186,13 @@ export const messages = pgTable(
 );
 
 /** Schema object passed to drizzle() for typed relational access. */
-export const schema = { accounts, rawEvents, contacts, chats, chatMembers, media, messages };
+export const schema = {
+  accounts,
+  rawEvents,
+  contacts,
+  chatTracking,
+  chats,
+  chatMembers,
+  media,
+  messages,
+};

@@ -72,7 +72,7 @@ export function normaliseEvent(
   if (payload === null || typeof payload !== 'object') return emptyChangeSet();
   switch (eventType) {
     case 'messages.upsert':
-      return normaliseUpsert(payload as UpsertPayload);
+      return normaliseUpsert(payload as UpsertPayload, ctx);
     case 'messages.update':
       return normaliseMessageUpdate(payload as RawMessageUpdate, ctx);
     case 'messages.delete':
@@ -95,6 +95,36 @@ export function normaliseEvent(
 
 function asArray<T>(payload: object): T[] {
   return Array.isArray(payload) ? (payload as T[]) : [];
+}
+
+/**
+ * Chats whose message content an event carries, read straight from the raw keys.
+ * Returns `null` for non-message events. Used by the privacy policy so that content the
+ * normaliser ignores (e.g. edit protocol messages, which embed the new text) is still purged.
+ */
+export function messageEventChatJids(
+  eventType: ArchivedEventType,
+  payload: unknown,
+): string[] | null {
+  if (payload === null || typeof payload !== 'object') return null;
+  let keys: (RawMessageKey | null | undefined)[];
+  switch (eventType) {
+    case 'messages.upsert':
+      keys = [(payload as Partial<UpsertPayload>).message?.key];
+      break;
+    case 'messages.update':
+      keys = [(payload as Partial<RawMessageUpdate>).key];
+      break;
+    case 'messages.delete':
+      keys = (payload as RawMessagesDelete).keys ?? [];
+      break;
+    default:
+      return null;
+  }
+  const jids = keys
+    .map((key) => (key ? chatJidOf(key) : null))
+    .filter((j): j is string => j !== null);
+  return [...new Set(jids)];
 }
 
 /** Resolves the chat JID of a message key, preferring the phone-number form for 1:1 chats. */
@@ -129,7 +159,7 @@ function senderContact(
   };
 }
 
-function normaliseUpsert(payload: UpsertPayload): ChangeSet {
+function normaliseUpsert(payload: UpsertPayload, ctx: NormaliseContext): ChangeSet {
   const changes = emptyChangeSet();
   const msg = payload.message;
   const key = msg?.key;
@@ -138,16 +168,37 @@ function normaliseUpsert(payload: UpsertPayload): ChangeSet {
   const sentAt = secondsToMs(msg?.messageTimestamp);
   if (!key || !messageId || !chatJid || sentAt === null) return changes;
 
+  const chatStub = { jid: chatJid, type: chatTypeOf(chatJid), name: null, lastMessageAt: sentAt };
+
+  // During offline catch-up Baileys merges later updates into the buffered upsert itself.
+  if (!msg.message && isStub(msg.messageStubType, STUB_REVOKE)) {
+    // Revoke merged in: the content is gone, keep a tombstone so the deletion is visible.
+    changes.messages.push({
+      chatJid,
+      messageId,
+      senderJid: senderJidOf(key, chatJid),
+      fromMe: Boolean(key.fromMe),
+      sentAt,
+      type: 'unknown',
+      text: null,
+      quotedMessageId: null,
+      media: null,
+    });
+    changes.deletions.push({ chatJid, messageId, deletedAt: ctx.receivedAt });
+    changes.chats.push(chatStub);
+    return changes;
+  }
+
   const record = toMessageRecord(msg, chatJid, messageId, sentAt);
   if (!record) return changes;
 
   changes.messages.push(record);
-  changes.chats.push({
-    jid: chatJid,
-    type: chatTypeOf(chatJid),
-    name: null,
-    lastMessageAt: sentAt,
-  });
+  if (msg.message?.editedMessage?.message) {
+    // Edit merged in: the stored text is already the edited one (original unknown), and the
+    // timestamp Baileys kept is the edit time.
+    changes.edits.push({ chatJid, messageId, text: record.text, editedAt: sentAt });
+  }
+  changes.chats.push(chatStub);
   if (record.senderJid) {
     changes.contacts.push(senderContact(key, record.senderJid, msg.pushName?.trim() || null));
   }

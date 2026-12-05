@@ -44,6 +44,8 @@ export interface StoredRawEvent {
 export interface RawEventFilter {
   accountId?: string;
   since?: Date;
+  /** Only events never processed successfully (failed or interrupted). */
+  onlyUnprocessed?: boolean;
 }
 
 /** Append-only log of inbound events. */

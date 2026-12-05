@@ -50,13 +50,42 @@ export async function startCommand(ctx: AppContext, onlyAccount?: string): Promi
   });
 
   try {
-    const results = await Promise.all(runnable.map((id) => runner.run(id, controller.signal)));
-    ctx.logger.info(
-      { results: Object.fromEntries(runnable.map((id, i) => [id, results[i]])) },
-      'listeners stopped',
+    // Recover anything left over from a previous run before going live.
+    await ctx.ingest.drainSpool();
+    await retryUnprocessed(ctx);
+
+    const settled = await Promise.allSettled(
+      runnable.map((id) =>
+        runner.run(id, controller.signal).catch((error: unknown) => {
+          // Never leave sibling sockets running against a pool we are about to close.
+          ctx.logger.error(
+            { err: error, accountId: id },
+            'listener crashed; stopping all accounts',
+          );
+          controller.abort();
+          throw error;
+        }),
+      ),
     );
-    return results.every((r) => r === 'stopped') ? 0 : 1;
+    const results = Object.fromEntries(
+      runnable.map((id, i) => {
+        const outcome = settled[i];
+        return [id, outcome?.status === 'fulfilled' ? outcome.value : 'crashed'];
+      }),
+    );
+    ctx.logger.info({ results }, 'listeners stopped');
+    return Object.values(results).every((r) => r === 'stopped') ? 0 : 1;
   } finally {
     for (const lock of locks) lock.release();
   }
+}
+
+/** Re-processes raw events that failed or were interrupted mid-processing in an earlier run. */
+async function retryUnprocessed(ctx: AppContext): Promise<void> {
+  let retried = 0;
+  for await (const event of ctx.raw.iterate({ onlyUnprocessed: true })) {
+    await ctx.ingest.process(event, { purgeUntracked: true });
+    retried++;
+  }
+  if (retried > 0) ctx.logger.info({ retried }, 'retried unprocessed raw events');
 }

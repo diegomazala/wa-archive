@@ -18,12 +18,19 @@ CREATE TABLE "chat_members" (
 	CONSTRAINT "chat_members_account_id_chat_jid_member_jid_pk" PRIMARY KEY("account_id","chat_jid","member_jid")
 );
 --> statement-breakpoint
+CREATE TABLE "chat_tracking" (
+	"account_id" text NOT NULL,
+	"chat_jid" text NOT NULL,
+	"tracked" boolean NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "chat_tracking_account_id_chat_jid_pk" PRIMARY KEY("account_id","chat_jid")
+);
+--> statement-breakpoint
 CREATE TABLE "chats" (
 	"account_id" text NOT NULL,
 	"jid" text NOT NULL,
 	"type" text NOT NULL,
 	"name" text,
-	"tracked" boolean NOT NULL,
 	"last_message_at" timestamp with time zone,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "chats_account_id_jid_pk" PRIMARY KEY("account_id","jid")
@@ -81,6 +88,7 @@ CREATE TABLE "raw_events" (
 );
 --> statement-breakpoint
 ALTER TABLE "chat_members" ADD CONSTRAINT "chat_members_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "chat_tracking" ADD CONSTRAINT "chat_tracking_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "chats" ADD CONSTRAINT "chats_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "contacts" ADD CONSTRAINT "contacts_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "media" ADD CONSTRAINT "media_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

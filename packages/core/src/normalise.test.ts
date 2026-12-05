@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseEvent } from './normalise.ts';
+import { messageEventChatJids, normaliseEvent } from './normalise.ts';
 
 /** Hand-written fixtures modelled on Baileys v7 payloads. No real data. */
 const PN = '447700900123@s.whatsapp.net';
@@ -76,7 +76,7 @@ describe('messages.upsert', () => {
     expect(changes.contacts).toEqual([]);
   });
 
-  it('skips statuses, ciphertext placeholders, revoke stubs and protocol messages', () => {
+  it('skips statuses, ciphertext placeholders and protocol messages', () => {
     const cases = [
       {
         key: { remoteJid: 'status@broadcast', id: 'S' },
@@ -90,7 +90,6 @@ describe('messages.upsert', () => {
         messageStubType: 'CIPHERTEXT',
         messageTimestamp: String(TS),
       },
-      { key: { remoteJid: PN, id: 'R' }, messageStubType: 1, messageTimestamp: TS },
       {
         key: { remoteJid: PN, id: 'P' },
         message: { protocolMessage: { type: 0 } },
@@ -252,5 +251,58 @@ describe('robustness', () => {
     expect(normaliseEvent('messages.upsert', null, ctx).messages).toEqual([]);
     expect(normaliseEvent('contacts.upsert', { not: 'an array' }, ctx).contacts).toEqual([]);
     expect(normaliseEvent('messages.update', {}, ctx).edits).toEqual([]);
+  });
+});
+
+describe('offline catch-up merges', () => {
+  it('keeps a tombstone when a revoke was merged into the upsert', () => {
+    const changes = normaliseEvent(
+      'messages.upsert',
+      {
+        message: {
+          key: { remoteJid: PN, id: 'R1' },
+          message: null,
+          messageStubType: 1,
+          messageTimestamp: TS,
+        },
+      },
+      ctx,
+    );
+    expect(changes.messages[0]).toMatchObject({ messageId: 'R1', type: 'unknown', text: null });
+    expect(changes.deletions).toEqual([
+      { chatJid: PN, messageId: 'R1', deletedAt: ctx.receivedAt },
+    ]);
+  });
+
+  it('records an edit when an edit was merged into the upsert', () => {
+    const changes = normaliseEvent(
+      'messages.upsert',
+      {
+        message: {
+          key: { remoteJid: PN, id: 'E1' },
+          message: { editedMessage: { message: { conversation: 'edited' } } },
+          messageTimestamp: TS + 5,
+        },
+      },
+      ctx,
+    );
+    expect(changes.messages[0]).toMatchObject({ text: 'edited' });
+    expect(changes.edits).toEqual([
+      { chatJid: PN, messageId: 'E1', text: 'edited', editedAt: (TS + 5) * 1000 },
+    ]);
+  });
+});
+
+describe('messageEventChatJids', () => {
+  it('reads chats from raw keys of message events only', () => {
+    const edit = {
+      message: { key: { remoteJid: PN, id: 'P' }, message: { protocolMessage: { type: 14 } } },
+    };
+    expect(messageEventChatJids('messages.upsert', edit)).toEqual([PN]);
+    expect(messageEventChatJids('messages.update', { key: { remoteJid: GROUP } })).toEqual([GROUP]);
+    expect(
+      messageEventChatJids('messages.delete', { keys: [{ remoteJid: PN }, { remoteJid: PN }] }),
+    ).toEqual([PN]);
+    expect(messageEventChatJids('contacts.upsert', [])).toBeNull();
   });
 });

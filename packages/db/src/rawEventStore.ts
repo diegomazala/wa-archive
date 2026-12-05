@@ -6,7 +6,7 @@ import {
   type RawEventStore,
   type StoredRawEvent,
 } from '@wa-archive/core';
-import { and, asc, eq, gt, gte, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from './client.ts';
 import { rawEvents } from './schema.ts';
 
@@ -56,6 +56,7 @@ export class PgRawEventStore implements RawEventStore {
       const conditions: SQL[] = [gt(rawEvents.id, afterId)];
       if (filter.accountId) conditions.push(eq(rawEvents.accountId, filter.accountId));
       if (filter.since) conditions.push(gte(rawEvents.receivedAt, filter.since));
+      if (filter.onlyUnprocessed) conditions.push(isNull(rawEvents.processedAt));
 
       const rows = await this.db
         .select({

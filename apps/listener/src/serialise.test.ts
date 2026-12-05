@@ -15,6 +15,12 @@ describe('toJsonSafe', () => {
     expect(out.nested).toEqual([{ n: 1 }]);
   });
 
+  it('replaces lone surrogates but keeps valid emoji', () => {
+    const out = toJsonSafe({ broken: 'a\ud83d', ok: 'hi 👍' }) as Record<string, string>;
+    expect(out.broken).toBe('a\uFFFD');
+    expect(out.ok).toBe('hi 👍');
+  });
+
   it('returns null for undefined', () => {
     expect(toJsonSafe(undefined)).toBeNull();
   });

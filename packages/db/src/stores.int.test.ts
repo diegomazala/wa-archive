@@ -99,7 +99,7 @@ describe.skipIf(!TEST_DATABASE_URL)('Postgres stores', () => {
       true,
     );
     const [row] = await conn.db.select().from(chats);
-    expect(row).toMatchObject({ tracked: false, name: 'A', lastMessageAt: new Date(2000) });
+    expect(row).toMatchObject({ name: 'A', lastMessageAt: new Date(2000) });
     expect(await writer.trackedFlags(ACCOUNT, [PN, 'other@s.whatsapp.net'])).toEqual(
       new Map([[PN, false]]),
     );
@@ -200,5 +200,28 @@ describe.skipIf(!TEST_DATABASE_URL)('Postgres stores', () => {
     expect(await accounts.get(ACCOUNT)).toMatchObject({ status: 'disconnected', meJid: PN });
     await accounts.setStatus(ACCOUNT, 'logged_out');
     expect(await accounts.listActive()).toEqual([]);
+  });
+
+  it('resolves LID-only contact records to the existing phone-number row', async () => {
+    const lid = '123456789012345@lid';
+    await writer.apply(
+      ACCOUNT,
+      {
+        ...emptyChangeSet(),
+        contacts: [{ jid: PN, lid, phoneJid: PN, name: 'Alice', pushName: null }],
+      },
+      true,
+    );
+    await writer.apply(
+      ACCOUNT,
+      {
+        ...emptyChangeSet(),
+        contacts: [{ jid: lid, lid, phoneJid: null, name: null, pushName: 'Ali' }],
+      },
+      true,
+    );
+    const rows = await conn.db.select().from(contacts);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ jid: PN, lid, name: 'Alice', pushName: 'Ali' });
   });
 });

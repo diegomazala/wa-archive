@@ -55,12 +55,10 @@ export class FileAuthStateStore implements AuthStateStore {
     const credsPath = join(this.dirOf(accountId), 'creds.json');
     if (!existsSync(credsPath)) return false;
     try {
-      const creds = JSON.parse(await readFile(credsPath, 'utf8')) as {
-        registered?: boolean;
-        me?: unknown;
-      };
-      // `me` is set once the phone has accepted the link; `registered` is only set by pairing codes.
-      return Boolean(creds.me) || Boolean(creds.registered);
+      const creds = JSON.parse(await readFile(credsPath, 'utf8')) as { account?: unknown };
+      // `account` (signed device identity) is only written after the phone confirms the link.
+      // `me`/`registered` are set as soon as a pairing code is requested, even if never entered.
+      return Boolean(creds.account);
     } catch {
       return false;
     }
