@@ -26,6 +26,6 @@ Read `docs/PLAN.md` (the spec) and `README.md` before changing anything.
 - Before finishing: `pnpm lint && pnpm typecheck && TEST_DATABASE_URL=… pnpm test`.
 - Conventional commits.
 
-## Next phases
+## Status
 
-7. Backup script.
+All plan phases are implemented. Backup/restore lives in `apps/listener/src/scripts/backup.ts` (CLI entry: `backupCli.ts`).

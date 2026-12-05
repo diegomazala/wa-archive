@@ -6,7 +6,7 @@ It links to a phone as a **linked device** (like WhatsApp Web) using [Baileys](h
 
 > ⚠️ Baileys is an unofficial client, and using it is against WhatsApp's terms. The number can be banned. This project keeps the risk low by **never sending anything**: no messages, no read receipts, no presence, no media re-upload requests. The risk is still not zero. Turn on WhatsApp's own chat backup on every phone you link. Details are in [Risks](#risks).
 
-Status: phases 1–6 of [docs/PLAN.md](docs/PLAN.md) are done: listener, media capture, health endpoint and the web UI.
+Status: all phases of [docs/PLAN.md](docs/PLAN.md) are done: listener, media capture, health endpoint, web UI, and backup/restore.
 
 ## Requirements
 
@@ -72,6 +72,22 @@ It's a Gmail-style, read-only UI built with Next.js and Material UI:
 The account switcher in the top bar filters every page. The server binds to 127.0.0.1 and has no login, so don't expose it on a network as it is.
 
 To try the UI without pairing a phone, run `pnpm demo:seed`. It creates a clearly fictional `demo` account.
+
+## Backup and restore
+
+```bash
+pnpm backup                              # → backups/<timestamp>/ (database.dump, media/spool tarballs, manifest.json)
+pnpm backup --include-auth               # also WhatsApp session keys (store securely!)
+pnpm restore backups/<timestamp> --yes   # replaces the database and the archived data folders
+```
+
+- Backups are private to your user (0700/0600). A folder appears under its final name only when complete.
+- Restore checks the manifest and the archives first. It refuses archives containing links or files outside their folder, then replaces the database in a **single transaction**. If anything fails, nothing is changed. Data folders are swapped in only after the database restore succeeds.
+- When the docker compose Postgres is running and `DATABASE_URL` points at it, `pg_dump`/`pg_restore` run inside the container, so their version matches the server. Otherwise the host's tools are used.
+- If you restore a backup from an older schema, run `pnpm db:migrate` afterwards (the restore warns you).
+- Stop the listener and the web app before restoring. `backups/` is gitignored.
+
+Auth state is excluded by default because it lets whoever holds it read the account. Without it, re-link each phone with `pair` after a restore.
 
 ## Other commands
 

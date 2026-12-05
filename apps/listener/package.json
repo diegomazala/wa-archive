@@ -5,7 +5,9 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "cli": "tsx src/cli.ts",
-    "demo:seed": "tsx src/scripts/seedDemo.ts"
+    "demo:seed": "tsx src/scripts/seedDemo.ts",
+    "backup": "tsx src/scripts/backupCli.ts backup",
+    "restore": "tsx src/scripts/backupCli.ts restore"
   },
   "dependencies": {
     "@hapi/boom": "10.0.1",
@@ -13,12 +15,14 @@
     "@wa-archive/db": "workspace:*",
     "@wa-archive/storage": "workspace:*",
     "baileys": "7.1.0",
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "pino-pretty": "13.2.0",
     "qrcode-terminal": "0.12.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/pg": "8.23.1",
     "@types/qrcode-terminal": "^0.12.2",
     "drizzle-orm": "0.45.4",
     "tsx": "4.23.15"

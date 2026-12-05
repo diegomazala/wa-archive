@@ -16,7 +16,9 @@
     "listener": "pnpm --filter @wa-archive/listener cli",
     "demo:seed": "pnpm --filter @wa-archive/listener demo:seed",
     "web": "pnpm --filter @wa-archive/web dev",
-    "web:build": "pnpm --filter @wa-archive/web build"
+    "web:build": "pnpm --filter @wa-archive/web build",
+    "backup": "pnpm --filter @wa-archive/listener backup",
+    "restore": "pnpm --filter @wa-archive/listener restore"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
